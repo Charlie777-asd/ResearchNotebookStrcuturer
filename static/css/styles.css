@@ -3,9 +3,6 @@
    Premium AI Research Workspace · 2027 Edition
    ============================================================ */
 
-/* ── Fonts ──────────────────────────────────────────────────── */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700;800&display=swap');
-
 /* ── Design Tokens ──────────────────────────────────────────── */
 :root {
   /* Colors */
@@ -24,6 +21,8 @@
   --col-warning:     #F59E0B;
   --col-danger:      #EF4444;
   --col-info:        #0EA5E9;
+  --col-highlight:   #FFF8E7;
+  --col-highlight-border: #FCD34D;
 
   --col-text:        #0F172A;
   --col-text-2:      #1E293B;
@@ -440,13 +439,10 @@ select.input {
   bottom: 28px;
   right: 28px;
   z-index: var(--z-toast);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
   pointer-events: none;
-}
-
-.toast-item {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease-spring);
   background: var(--col-text);
   color: #fff;
   padding: 12px 20px;
@@ -454,30 +450,17 @@ select.input {
   font-size: 13px;
   font-weight: 500;
   box-shadow: var(--shadow-lg);
-  pointer-events: all;
-  transform: translateX(120%);
-  transition: transform var(--dur) var(--ease-spring);
-  max-width: 340px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  max-width: 360px;
 }
-.toast-item.show { transform: translateX(0); }
-.toast-item.success { background: var(--col-success); }
-.toast-item.error   { background: var(--col-danger); }
-.toast-item.warning { background: var(--col-warning); color: var(--col-text); }
-
-/* Legacy toast support */
-#toast:not(:empty) {
-  background: var(--col-text);
-  color: #fff;
-  padding: 12px 20px;
-  border-radius: var(--radius);
-  font-size: 13px;
-  font-weight: 500;
-  box-shadow: var(--shadow-lg);
-  max-width: 340px;
+#toast.visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }
+#toast.toast-success { background: var(--col-success); color: #fff; }
+#toast.toast-error   { background: var(--col-danger); color: #fff; }
+#toast.toast-warning { background: var(--col-warning); color: var(--col-text); }
+#toast.toast-info    { background: var(--col-text); color: #fff; }
 
 /* ── Loading Overlay ────────────────────────────────────────── */
 #loadingOverlay {
@@ -1163,7 +1146,7 @@ select.input {
 /* ── Version Items ──────────────────────────────────────────── */
 .version-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-3);
@@ -1171,6 +1154,7 @@ select.input {
   background: var(--col-bg-2);
   margin-bottom: var(--space-2);
   font-size: 12px;
+  cursor: pointer;
   transition: all var(--dur-fast) var(--ease);
   border: 1px solid transparent;
 }
@@ -1179,12 +1163,26 @@ select.input {
   border-color: var(--col-border);
   box-shadow: var(--shadow-xs);
 }
-.version-name { font-weight: 600; color: var(--col-text); margin-bottom: 2px; }
+.version-item.current {
+  border-color: rgba(37,99,235,0.25);
+  background: rgba(37,99,235,0.04);
+}
+.version-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--col-text-light);
+  flex-shrink: 0;
+}
+.version-item.current .version-dot { background: var(--col-primary); }
+.version-name { font-weight: 600; color: var(--col-text); flex: 1; min-width: 0; }
+.truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.version-date { color: var(--col-text-light); font-size: 11px; white-space: nowrap; }
 .version-meta { color: var(--col-text-light); font-size: 11px; }
 
 /* ── Structure Tree ─────────────────────────────────────────── */
 .tree-node {
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-radius: var(--radius-xs);
   cursor: pointer;
   transition: all var(--dur-fast) var(--ease);
@@ -1197,6 +1195,31 @@ select.input {
 }
 .tree-node:hover { background: var(--col-bg-2); color: var(--col-text); }
 .tree-node.active { background: rgba(37,99,235,0.08); color: var(--col-primary); font-weight: 600; }
+.tree-completion {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: conic-gradient(var(--col-primary) calc(var(--pct, 0) * 3.6deg), var(--col-border) 0deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+.tree-completion::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  background: var(--col-card);
+  border-radius: 50%;
+}
+.tree-completion-text {
+  position: relative;
+  z-index: 1;
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--col-text-muted);
+}
 .tree-node-indicator {
   width: 6px;
   height: 6px;
@@ -1243,6 +1266,19 @@ select.input {
   margin-bottom: var(--space-2);
   border-left: 2px solid var(--col-primary);
 }
+.citation-ref {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--col-primary);
+  margin-bottom: 2px;
+}
+.citation-text {
+  font-size: 11.5px;
+  color: var(--col-text-2);
+  word-break: break-word;
+}
 
 /* ── File Upload Tags ───────────────────────────────────────── */
 .file-tag {
@@ -1272,45 +1308,5 @@ select.input {
   .ws-header, .ws-left, .ws-right, .editor-toolbar, #loadingOverlay, #toast { display: none !important; }
   .ws-editor { width: 100%; }
   .page { box-shadow: none; margin: 0; }
-}
-
-/* Glass Cover Badges over video corners to mask any watermark */
-.video-cover-badge {
-  position: absolute !important;
-  z-index: 1000000 !important;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 12px 22px;
-  border-radius: var(--radius-full);
-  background: rgba(8, 12, 24, 0.92);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #ffffff;
-  font-family: var(--font-ui);
-  font-size: 13.5px;
-  font-weight: 600;
-  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.8);
-  pointer-events: none;
-}
-.video-cover-badge.top-left {
-  top: 32px !important;
-  left: 32px !important;
-}
-.video-cover-badge.top-right {
-  top: 32px !important;
-  right: 32px !important;
-}
-.video-cover-badge.bottom-left {
-  bottom: 32px !important;
-  left: 32px !important;
-}
-.video-badge-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #10B981;
-  animation: pulse-dot 2s ease-in-out infinite;
 }
 

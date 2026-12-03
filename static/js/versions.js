@@ -17,36 +17,68 @@ const VERSIONS = (() => {
   }
 
   // ── Autosave ─────────────────────────────────────────────────
+  let dirty = false;
+
+  function markDirty() {
+    dirty = true;
+    updateSaveIndicator('unsaved');
+  }
+
+  function isDirty() { return dirty; }
+
   function autosave() {
     try {
       const content = EDITOR.getContent();
-      const docName = document.getElementById('docName')?.textContent?.trim() || 'Untitled';
+      const docName = document.getElementById('docName')?.textContent?.trim() || 'Untitled Research Paper';
       const snapshot = {
         id: 'autosave',
         name: 'Autosave',
         docName,
         content,
+        format: document.getElementById('formatSelect')?.value || 'ieee',
         timestamp: Date.now(),
         wordCount: EDITOR.updateWordCount()
       };
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(snapshot));
+      dirty = false;
       updateSaveIndicator('saved');
     } catch { /* storage might be full */ }
   }
 
+  function recoverAutosave() {
+    try {
+      const raw = localStorage.getItem(AUTOSAVE_KEY);
+      if (!raw) return false;
+      const snap = JSON.parse(raw);
+      if (!snap || !snap.content || !snap.content.trim()) return false;
+      EDITOR.setRawHTML(snap.content, { recordUndo: false });
+      const docName = document.getElementById('docName');
+      if (docName && snap.docName) docName.textContent = snap.docName;
+      const sel = document.getElementById('formatSelect');
+      if (sel && snap.format) sel.value = snap.format;
+      dirty = false;
+      updateSaveIndicator('saved');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function updateSaveIndicator(state) {
-    const dot = document.getElementById('wsStatusDot');
-    const text = document.getElementById('wsStatusText');
-    if (!dot || !text) return;
+    const wrap = document.getElementById('autosaveStatus');
+    if (!wrap) return;
+    const dot = wrap.querySelector('.ws-autosave-dot');
+    const span = wrap.querySelector('span');
+    if (!span) return;
     if (state === 'saving') {
-      dot.className = 'ws-status-dot loading';
-      text.textContent = 'Saving…';
+      if (dot) dot.style.background = 'var(--col-warning)';
+      span.textContent = 'Saving…';
+    } else if (state === 'unsaved') {
+      if (dot) dot.style.background = 'var(--col-warning)';
+      span.textContent = 'Unsaved changes';
     } else if (state === 'saved') {
-      dot.className = 'ws-status-dot';
-      text.textContent = 'Saved';
-      setTimeout(() => {
-        if (text.textContent === 'Saved') text.textContent = 'Connected';
-      }, 2000);
+      if (dot) dot.style.background = 'var(--col-success)';
+      span.textContent = 'Saved';
     }
   }
 
@@ -77,13 +109,14 @@ const VERSIONS = (() => {
     if (!version) return;
     if (!confirm(`Restore "${version.name}"? Your current content will be replaced.`)) return;
 
-    EDITOR.setContent(version.content);
+    EDITOR.setRawHTML(version.content);
     const docName = document.getElementById('docName');
     if (docName) docName.textContent = version.docName;
     if (version.format) {
       const sel = document.getElementById('formatSelect');
       if (sel) sel.value = version.format;
     }
+    autosave();
     showToast(`✅ Restored: ${version.name}`, 'success');
     renderVersionList();
   }
@@ -102,7 +135,7 @@ const VERSIONS = (() => {
     container.innerHTML = '';
 
     if (versions.length === 0) {
-      container.innerHTML = '<div style="padding:8px;font-size:12px;color:var(--text-muted);text-align:center;">No saved versions yet.</div>';
+      container.innerHTML = '<div style="padding:8px;font-size:12px;color:var(--col-text-muted);text-align:center;">No saved versions yet.</div>';
       return;
     }
 
@@ -125,7 +158,7 @@ const VERSIONS = (() => {
 
       // Delete button
       const del = document.createElement('button');
-      del.style.cssText = 'background:none;border:none;cursor:pointer;font-size:12px;color:var(--text-light);opacity:0;transition:opacity 0.2s;padding:0 2px;';
+      del.style.cssText = 'background:none;border:none;cursor:pointer;font-size:12px;color:var(--col-text-light);opacity:0;transition:opacity 0.2s;padding:0 2px;';
       del.textContent = '✕';
       del.title = 'Delete version';
       del.onclick = (e) => { e.stopPropagation(); remove(v.id); };
@@ -155,5 +188,9 @@ const VERSIONS = (() => {
   function getVersions() { return versions; }
   function getLatest() { return versions[0] || null; }
 
-  return { init, autosave, save, restore, remove, renderVersionList, getVersions, getLatest };
+  return {
+    init, autosave, recoverAutosave, markDirty, isDirty,
+    save, restore, remove, renderVersionList, getVersions, getLatest
+  };
 })();
+window.VERSIONS = VERSIONS;

@@ -6,6 +6,7 @@
   <meta name="description" content="ResearchAI — The world's most advanced AI Research Workspace. Transform scattered notes into publication-ready papers with intelligent semantic editing, citation management, and AI-driven restructuring.">
   <meta name="keywords" content="AI research, academic writing, paper generation, citation management, PhD thesis, journal publication">
   <title>ResearchAI — World's Most Advanced AI Research Workspace</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563EB'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='34' fill='white'%3E%E2%9A%9B%3C/text%3E%3C/svg%3E">
 
   <!-- Preconnect -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,16 +19,13 @@
 
 <body class="home-page">
 
-  <!-- ── Video Intro Overlay (Full Screen Intro Before Index Page) ── -->
-  <div id="videoIntroOverlay" class="video-intro-overlay" role="dialog" aria-label="Intro video showcase" aria-modal="true">
+  <!-- ── Video Intro Overlay (Shown at most once per session) ── -->
+  <div id="videoIntroOverlay" class="video-intro-overlay dismissed" role="dialog" aria-label="Intro video showcase" aria-modal="true" style="display:none;">
     <div class="video-intro-container">
       <video id="introVideo"
-             autoplay
              muted
              playsinline
-             preload="auto">
-        <source src="watermark-removed-i_have_given_you_the_vedio_ju.mp4" type="video/mp4">
-        <source src="showcase-video" type="video/mp4">
+             preload="none">
       </video>
 
       <button class="skip-intro-btn" id="skipIntroBtn" onclick="dismissVideoIntro()" aria-label="Skip intro video">
@@ -507,7 +505,7 @@
       <div class="ai-core-dot"></div>
     </div>
     <div class="loading-messages">
-      <div class="loading-title">Processing your research…</div>
+      <div class="loading-title" id="loadingTitle">Processing your research…</div>
       <div class="loading-subtitle" id="loadingMsg">Reading uploaded paper...</div>
     </div>
     <div class="loading-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
@@ -570,13 +568,10 @@
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
-    // ── Open workspace ─────────────────────────────────────
+    // ── Open workspace (no artificial delay) ──────────────
     function openWorkspace(param = '') {
-      showLoading();
-      setTimeout(() => {
-        const url = 'workspace.html' + (param ? '?start=' + encodeURIComponent(param) : '');
-        window.location.href = url;
-      }, 2200);
+      const url = '/workspace' + (param ? '?start=' + encodeURIComponent(param) : '');
+      window.location.href = url;
     }
 
     // ── Load recent projects from localStorage ─────────────
@@ -596,12 +591,12 @@
         card.setAttribute('tabindex', '0');
         card.setAttribute('aria-label', `Open project: ${p.title}`);
         card.innerHTML = `
-          <div class="project-card-icon" aria-hidden="true">${p.icon}</div>
-          <div class="project-card-title">${p.title}</div>
-          <div class="project-card-meta">${p.meta}</div>
+          <div class="project-card-icon" aria-hidden="true">${escapeHtml(String(p.icon || '📄'))}</div>
+          <div class="project-card-title">${escapeHtml(String(p.title || 'Untitled Project'))}</div>
+          <div class="project-card-meta">${escapeHtml(String(p.meta || ''))}</div>
           <div class="project-card-footer">
-            <span class="project-score">Score: ${p.score}/100</span>
-            <span class="text-sm text-muted">${p.updated}</span>
+            <span class="project-score">Score: ${Number(p.score) || 0}/100</span>
+            <span class="text-sm text-muted">${escapeHtml(String(p.updated || ''))}</span>
           </div>`;
         card.onclick = () => openWorkspace('project-' + p.id);
         card.onkeydown = (e) => { if (e.key === 'Enter') card.click(); };
@@ -626,27 +621,6 @@
       });
     });
 
-    // ── Check API health ───────────────────────────────────
-    async function checkHealth() {
-      try {
-        const r = await fetch('/api/health');
-        const data = await r.json();
-        const dot = document.getElementById('statusDot');
-        const text = document.getElementById('statusText');
-        if (data.status === 'ok') {
-          dot.className = 'ws-status-dot';
-          text.textContent = data.model || 'AI Connected';
-        } else {
-          dot.className = 'ws-status-dot error';
-          text.textContent = 'API Error';
-        }
-      } catch {
-        const dot = document.getElementById('statusDot');
-        dot.className = 'ws-status-dot error';
-        document.getElementById('statusText').textContent = 'Offline';
-      }
-    }
-
     // ── Navbar scroll effect ───────────────────────────────
     let lastScroll = 0;
     window.addEventListener('scroll', () => {
@@ -662,10 +636,11 @@
       lastScroll = scrollY;
     }, { passive: true });
 
-    // ── Video Intro Overlay Controller ────────────────────
+    // ── Video Intro Overlay Controller (once per session + reduced motion) ──
     function dismissVideoIntro() {
       const overlay = document.getElementById('videoIntroOverlay');
       const video = document.getElementById('introVideo');
+      try { sessionStorage.setItem('researchai_intro_seen', '1'); } catch {}
       if (!overlay || overlay.classList.contains('dismissed')) return;
 
       if (video) {
@@ -687,41 +662,41 @@
     });
 
     document.addEventListener('DOMContentLoaded', () => {
-      checkHealth();
       loadRecentProjects();
 
-      // Full-screen video splash intro handler (2x speed)
+      const overlay = document.getElementById('videoIntroOverlay');
       const introVideo = document.getElementById('introVideo');
-      if (introVideo) {
-        document.body.style.overflow = 'hidden';
-        introVideo.muted = true;
-        introVideo.defaultMuted = true;
-        introVideo.playsInline = true;
-        introVideo.playbackRate = 2.0;
+      let seen = false;
+      try { seen = sessionStorage.getItem('researchai_intro_seen') === '1'; } catch {}
+      const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-        const startPlayback = () => {
-          introVideo.playbackRate = 2.0;
-          const promise = introVideo.play();
-          if (promise !== undefined) {
-            promise.catch(() => {
-              // If browser blocks autoplay, play on first user interaction
-              const forcePlay = () => {
-                introVideo.playbackRate = 2.0;
-                introVideo.play().catch(dismissVideoIntro);
-              };
-              document.addEventListener('click', forcePlay, { once: true });
-              document.addEventListener('touchstart', forcePlay, { once: true });
-            });
-          }
-        };
+      if (!overlay || !introVideo || seen || reducedMotion) {
+        if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        document.body.style.overflow = '';
+        return;
+      }
 
-        introVideo.addEventListener('play', () => { introVideo.playbackRate = 2.0; });
-        introVideo.addEventListener('ratechange', () => {
-          if (introVideo.playbackRate !== 2.0) introVideo.playbackRate = 2.0;
-        });
-        introVideo.addEventListener('ended', dismissVideoIntro);
+      // First visit this session: reveal overlay and load video lazily
+      try { sessionStorage.setItem('researchai_intro_seen', '1'); } catch {}
+      overlay.style.display = 'flex';
+      overlay.classList.remove('dismissed');
+      document.body.style.overflow = 'hidden';
 
-        startPlayback();
+      const src = document.createElement('source');
+      src.src = '/showcase-video';
+      src.type = 'video/mp4';
+      introVideo.appendChild(src);
+      introVideo.muted = true;
+      introVideo.defaultMuted = true;
+      introVideo.playsInline = true;
+      introVideo.playbackRate = 2.0;
+
+      introVideo.addEventListener('ended', dismissVideoIntro);
+      introVideo.addEventListener('error', dismissVideoIntro);
+      introVideo.load();
+      const promise = introVideo.play();
+      if (promise !== undefined) {
+        promise.catch(() => dismissVideoIntro());
       }
     });
   </script>

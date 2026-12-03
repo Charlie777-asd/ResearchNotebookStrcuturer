@@ -6,8 +6,17 @@
 const AI = (() => {
   let chatHistory = [];
   let documentContext = '';
+  let sessionId = null;
+  let sessionToken = null;
   let currentAiResult = '';
+  let currentInsertMode = 'replace-selection';
   let activeStream = null;
+
+  function buildHeaders() {
+    const h = { 'Content-Type': 'application/json' };
+    if (sessionToken) h['X-Session-Token'] = sessionToken;
+    return h;
+  }
 
   // ── Streaming SSE reader ─────────────────────────────────────
   async function streamFromEndpoint(endpoint, body, onToken, onDone, onError) {
@@ -18,7 +27,7 @@ const AI = (() => {
 
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildHeaders(),
         body: JSON.stringify(body),
         signal: controller.signal
       });
@@ -32,6 +41,7 @@ const AI = (() => {
       const decoder = new TextDecoder();
       let buffer = '';
       let fullText = '';
+      let streamCompleted = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -44,13 +54,16 @@ const AI = (() => {
           if (!line.startsWith('data: ')) continue;
           try {
             const data = JSON.parse(line.slice(6));
+            if (data.meta?.truncated) {
+              showToast(`⚠️ Document exceeded model prompt budget (${data.meta.used_chars.toLocaleString()} / ${data.meta.original_chars.toLocaleString()} chars used).`, 'warning');
+            }
             if (data.error) { onError?.(data.error); return; }
             if (data.token) { fullText += data.token; onToken?.(data.token, fullText); }
-            if (data.done) { onDone?.(fullText); return; }
+            if (data.done) { streamCompleted = true; onDone?.(fullText); return; }
           } catch { /* skip malformed */ }
         }
       }
-      onDone?.(fullText);
+      if (!streamCompleted) onDone?.(fullText);
     } catch (err) {
       if (err.name === 'AbortError') return;
       onError?.(err.message);
@@ -69,11 +82,14 @@ const AI = (() => {
     const aiBubble = appendChatBubble('', 'ai streaming');
     let fullResponse = '';
 
+    const activeContext = (window.EDITOR ? EDITOR.getText() : '') || documentContext;
+
     await streamFromEndpoint(
       '/api/chat',
       {
         message,
-        document_context: documentContext.slice(0, 3000),
+        document_context: activeContext,
+        session_id: sessionId,
         history: chatHistory.slice(-6)
       },
       (token, full) => {
@@ -88,7 +104,7 @@ const AI = (() => {
       },
       (err) => {
         aiBubble.classList.remove('streaming');
-        aiBubble.style.color = 'var(--danger)';
+        aiBubble.style.color = 'var(--col-danger)';
         aiBubble.textContent = '❌ ' + err;
       }
     );
@@ -110,7 +126,7 @@ const AI = (() => {
     let html = escapeHtml(text)
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/\*(.+?)\*/g, '<em>$1</em>')
-      .replace(/`(.+?)`/g, '<code style="font-family:var(--font-mono);background:var(--bg);padding:1px 4px;border-radius:3px;">$1</code>')
+      .replace(/`(.+?)`/g, '<code style="font-family:var(--font-mono);background:var(--col-bg-2);padding:1px 4px;border-radius:3px;">$1</code>')
       .replace(/\n\n/g, '</p><p>')
       .replace(/\n/g, '<br>');
     el.innerHTML = `<p>${html}</p>`;
@@ -134,22 +150,30 @@ const AI = (() => {
       improve_clarity: '💡 Improving Clarity…',
       expand: '📈 Expanding Section…',
       compress: '📉 Compressing…',
-      generate_citations: '📚 Adding Citations…',
+      generate_citations: '📚 Checking Citation Needs…',
       reduce_plagiarism: '🛡️ Reducing Similarity…',
       improve_grammar: '✅ Fixing Grammar…',
       improve_flow: '🌊 Improving Flow…',
       explain: '❓ Generating Explanation…',
       detect_missing: '🔍 Detecting Gaps…',
       suggest_improvements: '⭐ Generating Suggestions…',
+      convert_apa_ieee: '🔄 Converting Citations (APA → IEEE)…',
+      convert_ieee_apa: '🔄 Converting Citations (IEEE → APA)…',
+      convert_apa_nature: '🔄 Converting Citations (APA → Nature)…',
     };
 
+    const applyBtn = document.getElementById('applyAiResultBtn');
+    if (applyBtn) applyBtn.disabled = true;
+
     if (title) title.textContent = actionLabels[action] || 'AI Processing…';
+    content.style.color = 'var(--col-text)';
     content.textContent = '';
     content.style.opacity = '0.5';
     modal.classList.add('open');
 
     let fullText = '';
     currentAiResult = '';
+    currentInsertMode = 'replace-selection';
 
     await streamFromEndpoint(
       '/api/rewrite',
@@ -157,7 +181,8 @@ const AI = (() => {
         text,
         section: sectionName,
         action,
-        context: documentContext.slice(0, 1000),
+        context: documentContext || (window.EDITOR ? EDITOR.getText() : ''),
+        session_id: sessionId,
         format: document.getElementById('formatSelect')?.value?.toUpperCase() || 'IEEE'
       },
       (token, full) => {
@@ -169,12 +194,15 @@ const AI = (() => {
         currentAiResult = full;
         content.textContent = full;
         content.style.opacity = '1';
+        if (applyBtn) applyBtn.disabled = !full.trim();
         if (title) title.textContent = actionLabels[action]?.replace('…', ' — Done') || 'AI Result';
       },
       (err) => {
-        content.style.color = 'var(--danger)';
+        content.style.color = 'var(--col-danger)';
         content.textContent = '❌ Error: ' + err;
         content.style.opacity = '1';
+        if (applyBtn) applyBtn.disabled = true;
+        showToast('❌ ' + err, 'error');
       }
     );
 
@@ -209,6 +237,7 @@ const AI = (() => {
         '/api/generate',
         {
           text: rawText || EDITOR.getText(),
+          session_id: sessionId,
           format,
           structured: structuredData || {}
         },
@@ -217,11 +246,12 @@ const AI = (() => {
         },
         (full) => {
           clearInterval(msgTimer);
-          EDITOR.setContent(full);
+          EDITOR.setMarkdownContent(full);
           documentContext = full;
           EDITOR.updateOutline();
           hideLoading();
           showToast('✅ Paper generated!', 'success');
+          if (window.VERSIONS) VERSIONS.autosave();
           if (window.TREE) TREE.renderDefault();
         },
         (err) => {
@@ -245,17 +275,27 @@ const AI = (() => {
     const modal = document.getElementById('aiResultModal');
     const title = document.getElementById('aiResultTitle');
 
+    const applyBtn = document.getElementById('applyAiResultBtn');
+    if (applyBtn) applyBtn.disabled = true;
     if (title) title.textContent = `Generating: ${sectionLabel}`;
-    if (container) container.textContent = '';
+    if (container) {
+      container.style.color = 'var(--col-text)';
+      container.textContent = '';
+    }
     if (modal) modal.classList.add('open');
 
-    let fullText = '';
+    currentAiResult = '';
+    currentInsertMode = 'append-section';
+    if (window.EDITOR) EDITOR.clearSavedSelection();
+
+    const activeContext = [documentContext, window.EDITOR ? EDITOR.getText() : ''].filter(Boolean).join('\n\n');
 
     await streamFromEndpoint(
       '/api/generate-section',
       {
         section: sectionId,
-        context: documentContext.slice(0, 4000),
+        context: activeContext,
+        session_id: sessionId,
         format: document.getElementById('formatSelect')?.value?.toUpperCase() || 'IEEE'
       },
       (token, full) => {
@@ -263,13 +303,16 @@ const AI = (() => {
       },
       (full) => {
         currentAiResult = full;
+        if (applyBtn) applyBtn.disabled = !full.trim();
         if (title) title.textContent = `Generated: ${sectionLabel}`;
       },
       (err) => {
         if (container) {
-          container.style.color = 'var(--danger)';
+          container.style.color = 'var(--col-danger)';
           container.textContent = '❌ Error: ' + err;
         }
+        if (applyBtn) applyBtn.disabled = true;
+        showToast('❌ ' + err, 'error');
       }
     );
   }
@@ -279,11 +322,15 @@ const AI = (() => {
     try {
       const response = await fetch('/api/quality-score', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paper: paperText })
+        headers: buildHeaders(),
+        body: JSON.stringify({ paper: paperText, session_id: sessionId })
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.json();
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      if (data.context_meta?.truncated) {
+        showToast(`⚠️ Document exceeded model prompt limit (${data.context_meta.used_chars.toLocaleString()} / ${data.context_meta.original_chars.toLocaleString()} chars analyzed).`, 'warning');
+      }
+      return data;
     } catch (err) {
       throw new Error('Quality score failed: ' + err.message);
     }
@@ -293,18 +340,27 @@ const AI = (() => {
   async function analyzeStructure(text) {
     const response = await fetch('/api/analyze', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: text.slice(0, 6000) })
+      headers: buildHeaders(),
+      body: JSON.stringify({ text, session_id: sessionId })
     });
-    if (!response.ok) throw new Error(`Analysis failed: HTTP ${response.status}`);
-    return await response.json();
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Analysis failed: HTTP ${response.status}`);
+    if (data.context_meta?.truncated) {
+      showToast(`⚠️ Document exceeded model prompt limit (${data.context_meta.used_chars.toLocaleString()} / ${data.context_meta.original_chars.toLocaleString()} chars analyzed).`, 'warning');
+    }
+    return data;
   }
 
-  function setDocumentContext(text) {
+  function setDocumentContext(text, session = null) {
     documentContext = text;
+    if (session) {
+      sessionId = session.sessionId || null;
+      sessionToken = session.sessionToken || null;
+    }
   }
 
   function getCurrentResult() { return currentAiResult; }
+  function getInsertMode() { return currentInsertMode; }
 
   return {
     sendChat, appendChatBubble,
@@ -314,6 +370,8 @@ const AI = (() => {
     getQualityScore,
     analyzeStructure,
     setDocumentContext,
-    getCurrentResult
+    getCurrentResult,
+    getInsertMode
   };
 })();
+window.AI = AI;

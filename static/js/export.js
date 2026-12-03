@@ -9,212 +9,320 @@ const EXPORT = (() => {
     return document.getElementById('docName')?.textContent?.trim() || 'Research Paper';
   }
 
+  function getEditorEl() {
+    return document.getElementById('editorContent');
+  }
+
   function getEditorHTML() {
-    return document.getElementById('editorContent')?.innerHTML || '';
+    return getEditorEl()?.innerHTML || '';
   }
 
   function getEditorText() {
-    return document.getElementById('editorContent')?.innerText || '';
+    return getEditorEl()?.innerText || '';
   }
 
   function getFormat() {
     return document.getElementById('formatSelect')?.value?.toUpperCase() || 'IEEE';
   }
 
-  function includeTOC()    { return document.getElementById('exportTOC')?.checked ?? true; }
-  function includeRefs()   { return document.getElementById('exportRefs')?.checked ?? true; }
-  function includePageNums(){ return document.getElementById('exportPgNums')?.checked ?? true; }
+  function includeTOC()          { return document.getElementById('exportTOC')?.checked ?? true; }
+  function includeRefs()         { return document.getElementById('exportRefs')?.checked ?? true; }
+  function includePageNums()     { return document.getElementById('exportPgNums')?.checked ?? true; }
+  function includeHeaderFooter() { return document.getElementById('exportHdrFtr')?.checked ?? true; }
 
-  // ── PDF Export ───────────────────────────────────────────────
-  function toPDF() {
-    showToast('⏳ Generating PDF…', 'info');
-    try {
-      const { jsPDF } = window.jspdf || {};
-      if (!jsPDF) {
-        toPDFFallback();
-        return;
-      }
-
-      const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
-      const title = getDocTitle();
-      const text = getEditorText();
-      const format = getFormat();
-      const margin = 20;
-      const pageWidth = 210;
-      const contentWidth = pageWidth - margin * 2;
-      let y = margin;
-
-      // Title
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(16);
-      doc.setTextColor(31, 41, 55);
-      const titleLines = doc.splitTextToSize(title, contentWidth);
-      doc.text(titleLines, pageWidth / 2, y, { align: 'center' });
-      y += titleLines.length * 7 + 6;
-
-      // Format badge
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(107, 114, 128);
-      doc.text(`Format: ${format}`, pageWidth / 2, y, { align: 'center' });
-      y += 10;
-
-      // Divider
-      doc.setLineWidth(0.5);
-      doc.setDrawColor(229, 231, 235);
-      doc.line(margin, y, pageWidth - margin, y);
-      y += 8;
-
-      // Content
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(11);
-      doc.setTextColor(31, 41, 55);
-
-      const lines = text.split('\n').filter(l => l.trim());
-      for (const line of lines) {
-        if (y > 275) {
-          if (includePageNums()) {
-            doc.setFontSize(9);
-            doc.setTextColor(156, 163, 175);
-            doc.text(`Page ${doc.internal.getCurrentPageInfo().pageNumber}`, pageWidth / 2, 290, { align: 'center' });
-          }
-          doc.addPage();
-          y = margin;
-          doc.setFontSize(11);
-          doc.setTextColor(31, 41, 55);
-        }
-
-        const isHeading1 = line.match(/^#{1}\s/) || line.match(/^\d+\.\s+[A-Z]/);
-        const isHeading2 = line.match(/^#{2,3}\s/);
-
-        if (isHeading1) {
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(13);
-          doc.setTextColor(47, 111, 237);
-          y += 4;
-        } else if (isHeading2) {
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(11);
-          doc.setTextColor(31, 41, 55);
-          y += 2;
-        } else {
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(11);
-          doc.setTextColor(31, 41, 55);
-        }
-
-        const clean = line.replace(/^#{1,3}\s/, '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/\*(.*?)\*/g, '$1');
-        const wrapped = doc.splitTextToSize(clean, contentWidth);
-        doc.text(wrapped, margin, y);
-        y += wrapped.length * 5.5 + 2;
-      }
-
-      // Page number on last page
-      if (includePageNums()) {
-        doc.setFontSize(9);
-        doc.setTextColor(156, 163, 175);
-        doc.text(`Page ${doc.internal.getCurrentPageInfo().pageNumber}`, pageWidth / 2, 290, { align: 'center' });
-      }
-
-      doc.save(`${sanitizeFilename(title)}.pdf`);
-      showToast('✅ PDF downloaded!', 'success');
-    } catch (err) {
-      console.error('PDF error:', err);
-      toPDFFallback();
-    }
+  function getOptions() {
+    return {
+      include_toc: includeTOC(),
+      include_refs: includeRefs(),
+      include_page_nums: includePageNums(),
+      include_header_footer: includeHeaderFooter()
+    };
   }
 
-  function toPDFFallback() {
-    // Print-based fallback
+  function isRefsHeading(text) {
+    return /^(?:\d+\.?\s*)?(?:references|bibliography|works cited)\b/i.test((text || '').trim());
+  }
+
+  /**
+   * Collect top-level DOM nodes from the editor, optionally filtering out
+   * the References/Bibliography section when includeRefs() is unchecked.
+   */
+  function getFilteredNodes() {
+    const editor = getEditorEl();
+    if (!editor) return [];
+    const nodes = Array.from(editor.childNodes);
+    if (includeRefs()) return nodes;
+
+    const out = [];
+    let skippingRefs = false;
+    for (const n of nodes) {
+      if (n.nodeType === Node.ELEMENT_NODE && /^H[1-4]$/i.test(n.tagName)) {
+        if (isRefsHeading(n.textContent)) {
+          skippingRefs = true;
+          continue;
+        } else if (skippingRefs && /^H[1-2]$/i.test(n.tagName)) {
+          skippingRefs = false;
+        }
+      }
+      if (!skippingRefs) out.push(n);
+    }
+    return out;
+  }
+
+  function collectHeadings(nodes) {
+    const headings = [];
+    for (const n of nodes) {
+      if (n.nodeType === Node.ELEMENT_NODE && /^H[1-3]$/i.test(n.tagName)) {
+        const text = (n.textContent || '').trim();
+        if (text) headings.push({ level: parseInt(n.tagName[1], 10), text });
+      }
+    }
+    return headings;
+  }
+
+  // ── Genuine PDF Export (Server PyMuPDF + jsPDF fallback) ─────
+  async function toPDF() {
+    showToast('⏳ Generating PDF…', 'info');
     const title = getDocTitle();
     const html = getEditorHTML();
-    const win = window.open('', '_blank', 'width=794,height=900');
-    win.document.write(`<!DOCTYPE html><html><head>
-      <title>${escapeHtml(title)}</title>
-      <style>
-        body { font-family: 'Georgia', serif; font-size: 12pt; line-height: 1.8; color: #1F2937; margin: 60px 80px; }
-        h1 { font-size: 18pt; text-align: center; color: #1F2937; }
-        h2 { font-size: 13pt; color: #1F2937; margin-top: 20px; }
-        h3 { font-size: 11pt; font-style: italic; }
-        table { border-collapse: collapse; width: 100%; }
-        th, td { border: 1px solid #e5e7eb; padding: 6px 10px; }
-        th { background: #1F2937; color: white; }
-        @media print { body { margin: 0; } }
-      </style>
-    </head><body>${html}</body></html>`);
-    win.document.close();
-    setTimeout(() => { win.print(); win.close(); }, 500);
-    showToast('✅ Opening print dialog…', 'success');
-  }
+    const format = getFormat();
+    const options = getOptions();
 
-  // ── DOCX Export ──────────────────────────────────────────────
-  function toDOCX() {
-    showToast('⏳ Generating DOCX…', 'info');
     try {
-      const title = getDocTitle();
-      const text = getEditorText();
-      const format = getFormat();
-
-      // Build a simple XML-based DOCX wrapper
-      const xmlContent = buildDOCXXML(title, text, format);
-      const blob = new Blob([xmlContent], {
-        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      const resp = await fetch('/api/export/pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, format, html, options })
       });
-
-      // Fallback: save as .doc (RTF-like)
-      const rtf = buildRTF(title, text);
-      const rtfBlob = new Blob([rtf], { type: 'application/msword' });
-      downloadBlob(rtfBlob, `${sanitizeFilename(title)}.doc`);
-      showToast('✅ Document downloaded!', 'success');
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+        throw new Error(err.error || 'PDF generation failed');
+      }
+      const blob = await resp.blob();
+      downloadBlob(blob, `${sanitizeFilename(title)}.pdf`);
+      showToast('✅ PDF downloaded!', 'success');
     } catch (err) {
-      // Ultra fallback: plain text with docx-like content
-      const title = getDocTitle();
-      const text = getEditorText();
-      const blob = new Blob([`${title}\n${'='.repeat(title.length)}\n\n${text}`], { type: 'text/plain' });
-      downloadBlob(blob, `${sanitizeFilename(title)}.txt`);
-      showToast('ℹ️ Exported as text (DOCX library not loaded)', 'info');
+      console.error('Server PDF error, trying jsPDF fallback:', err);
+      toPDFFallback(err.message);
     }
   }
 
-  function buildRTF(title, text) {
-    const rtfLines = text.split('\n').map(line => {
-      const clean = line.replace(/[\\{}]/g, match => `\\${match}`);
-      if (line.match(/^# /)) return `{\\pard\\b\\fs28 ${clean.replace(/^# /,'')}\\par}`;
-      if (line.match(/^## /)) return `{\\pard\\b\\fs22 ${clean.replace(/^## /,'')}\\par}`;
-      return `{\\pard ${clean}\\par}`;
-    }).join('\n');
+  function toPDFFallback(errMsg) {
+    const { jsPDF } = window.jspdf || {};
+    if (!jsPDF) {
+      showToast('❌ PDF export failed: ' + (errMsg || 'Unavailable'), 'error');
+      return;
+    }
+    const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+    const title = getDocTitle();
+    const format = getFormat();
+    const nodes = getFilteredNodes();
+    const margin = 20;
+    const pageWidth = 210;
+    const contentWidth = pageWidth - margin * 2;
+    let y = margin;
 
-    return `{\\rtf1\\ansi\\deff0
-{\\fonttbl{\\f0 Times New Roman;}}
-{\\f0\\fs24
-{\\pard\\qc\\b\\fs32 ${title}\\par}
-\\par
-${rtfLines}
-}}`;
+    const addHeaderFooter = () => {
+      const pg = doc.internal.getCurrentPageInfo().pageNumber;
+      if (includeHeaderFooter()) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(148, 163, 184);
+        doc.text(`${title.slice(0, 60)} (${format})`, margin, 11);
+      }
+      if (includePageNums() || includeHeaderFooter()) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(148, 163, 184);
+        const footer = [
+          includeHeaderFooter() ? 'ResearchAI' : '',
+          includePageNums() ? `Page ${pg}` : ''
+        ].filter(Boolean).join('  |  ');
+        doc.text(footer, pageWidth / 2, 288, { align: 'center' });
+      }
+    };
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(16);
+    doc.setTextColor(15, 23, 42);
+    const titleLines = doc.splitTextToSize(title, contentWidth);
+    doc.text(titleLines, pageWidth / 2, y, { align: 'center' });
+    y += titleLines.length * 7 + 8;
+
+    const ensureSpace = (needed = 10) => {
+      if (y + needed > 274) {
+        addHeaderFooter();
+        doc.addPage();
+        y = margin;
+      }
+    };
+
+    if (includeTOC()) {
+      const headings = collectHeadings(nodes);
+      if (headings.length > 0) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.text('Table of Contents', margin, y);
+        y += 6;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        headings.forEach(h => {
+          ensureSpace(6);
+          doc.text(`${'  '.repeat(h.level - 1)}• ${h.text}`, margin + 2, y);
+          y += 5;
+        });
+        y += 4;
+      }
+    }
+
+    for (const node of nodes) {
+      const tag = node.nodeType === Node.ELEMENT_NODE ? node.tagName.toUpperCase() : '#TEXT';
+      const txt = (node.textContent || '').trim();
+      if (!txt) continue;
+
+      if (tag === 'H1' || tag === 'H2' || tag === 'H3') {
+        ensureSpace(12);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(tag === 'H1' ? 14 : tag === 'H2' ? 12 : 11);
+        doc.setTextColor(37, 99, 235);
+        const wrapped = doc.splitTextToSize(txt, contentWidth);
+        doc.text(wrapped, margin, y);
+        y += wrapped.length * 6 + 3;
+      } else {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10.5);
+        doc.setTextColor(31, 41, 55);
+        const wrapped = doc.splitTextToSize(txt, contentWidth);
+        for (const line of wrapped) {
+          ensureSpace(6);
+          doc.text(line, margin, y);
+          y += 5.2;
+        }
+        y += 2;
+      }
+    }
+
+    addHeaderFooter();
+    doc.save(`${sanitizeFilename(title)}.pdf`);
+    showToast('✅ PDF downloaded!', 'success');
   }
 
-  function buildDOCXXML(title, text, format) {
-    // Minimal OOXML structure (browsers can open it)
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:body>
-<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="36"/></w:rPr><w:t>${escapeHtml(title)}</w:t></w:r></w:p>
-${text.split('\n').filter(l => l.trim()).map(l =>
-  `<w:p><w:r><w:t xml:space="preserve">${escapeHtml(l)}</w:t></w:r></w:p>`
-).join('\n')}
-</w:body></w:document>`;
+  // ── Genuine DOCX Export (via python-docx backend) ────────────
+  async function toDOCX() {
+    showToast('⏳ Generating DOCX…', 'info');
+    const title = getDocTitle();
+    const html = getEditorHTML();
+    const format = getFormat();
+    const options = getOptions();
+
+    try {
+      const resp = await fetch('/api/export/docx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, format, html, options })
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+        throw new Error(err.error || 'DOCX generation failed');
+      }
+      const blob = await resp.blob();
+      downloadBlob(blob, `${sanitizeFilename(title)}.docx`);
+      showToast('✅ DOCX downloaded!', 'success');
+    } catch (err) {
+      console.error('DOCX export error:', err);
+      showToast('❌ DOCX export failed: ' + err.message, 'error');
+    }
   }
 
-  // ── Markdown Export ──────────────────────────────────────────
+  // ── DOM-based Markdown Serializer ────────────────────────────
+  function serializeInlineMarkdown(node) {
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const tag = node.tagName.toUpperCase();
+    if (tag === 'BR') return '\n';
+    const inner = Array.from(node.childNodes).map(serializeInlineMarkdown).join('');
+    if (tag === 'STRONG' || tag === 'B') return `**${inner}**`;
+    if (tag === 'EM' || tag === 'I') return `*${inner}*`;
+    if (tag === 'CODE') return `\`${inner}\``;
+    if (tag === 'S' || tag === 'STRIKE') return `~~${inner}~~`;
+    if (tag === 'A') {
+      const href = node.getAttribute('href') || '';
+      return href ? `[${inner}](${href})` : inner;
+    }
+    if (tag === 'SPAN' && node.classList.contains('equation')) {
+      return `$${inner.trim()}$`;
+    }
+    return inner;
+  }
+
+  function nodeToMarkdown(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return (node.nodeValue || '').trim();
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const tag = node.tagName.toUpperCase();
+    if (tag === 'HR') return '---';
+    if (tag === 'IMG') {
+      const alt = node.getAttribute('alt') || 'Figure';
+      return `![${alt}](embedded-image)`;
+    }
+    if (/^H[1-4]$/.test(tag)) {
+      const level = parseInt(tag[1], 10);
+      return `${'#'.repeat(level)} ${(node.textContent || '').trim()}`;
+    }
+    if (tag === 'PRE') {
+      return '```\n' + (node.textContent || '').trimEnd() + '\n```';
+    }
+    if (tag === 'BLOCKQUOTE') {
+      return '> ' + serializeInlineMarkdown(node).trim();
+    }
+    if (tag === 'UL') {
+      return Array.from(node.children)
+        .filter(c => c.tagName === 'LI')
+        .map(li => `- ${serializeInlineMarkdown(li).trim()}`)
+        .join('\n');
+    }
+    if (tag === 'OL') {
+      return Array.from(node.children)
+        .filter(c => c.tagName === 'LI')
+        .map((li, i) => `${i + 1}. ${serializeInlineMarkdown(li).trim()}`)
+        .join('\n');
+    }
+    if (tag === 'TABLE') {
+      const rows = Array.from(node.querySelectorAll('tr'));
+      if (rows.length === 0) return '';
+      const mdRows = rows.map(tr =>
+        '| ' + Array.from(tr.children).map(c => (c.textContent || '').trim().replace(/\|/g, '\\|')).join(' | ') + ' |'
+      );
+      if (rows[0].children.length > 0) {
+        const sep = '| ' + Array.from(rows[0].children).map(() => '---').join(' | ') + ' |';
+        mdRows.splice(1, 0, sep);
+      }
+      return mdRows.join('\n');
+    }
+    return serializeInlineMarkdown(node).trim();
+  }
+
   function toMarkdown() {
     const title = getDocTitle();
-    const text = getEditorText();
     const format = getFormat();
     const date = new Date().toISOString().split('T')[0];
+    const nodes = getFilteredNodes();
 
     let md = `# ${title}\n\n`;
-    md += `> Format: ${format} | Generated: ${date} | ResearchAI\n\n---\n\n`;
-    md += text;
+    if (includeHeaderFooter()) {
+      md += `> Format: ${format} | Generated: ${date} | ResearchAI\n\n---\n\n`;
+    }
+    if (includeTOC()) {
+      const headings = collectHeadings(nodes);
+      if (headings.length > 0) {
+        md += `## Table of Contents\n\n`;
+        md += headings.map(h => `${'  '.repeat(h.level - 1)}- ${h.text}`).join('\n') + '\n\n';
+      }
+    }
+
+    const bodyBlocks = nodes.map(nodeToMarkdown).filter(Boolean);
+    md += bodyBlocks.join('\n\n') + '\n';
 
     downloadText(md, `${sanitizeFilename(title)}.md`, 'text/markdown');
     showToast('✅ Markdown downloaded!', 'success');
@@ -223,8 +331,28 @@ ${text.split('\n').filter(l => l.trim()).map(l =>
   // ── HTML Export ──────────────────────────────────────────────
   function toHTML() {
     const title = getDocTitle();
-    const html = getEditorHTML();
     const format = getFormat();
+    const nodes = getFilteredNodes();
+    const wrapper = document.createElement('div');
+    nodes.forEach(n => wrapper.appendChild(n.cloneNode(true)));
+    const safeBody = window.EDITOR?.sanitizeHtml ? EDITOR.sanitizeHtml(wrapper.innerHTML) : wrapper.innerHTML;
+
+    let tocHtml = '';
+    if (includeTOC()) {
+      const headings = collectHeadings(nodes);
+      if (headings.length > 0) {
+        tocHtml = `<nav class="toc"><h2>Table of Contents</h2><ul>${headings
+          .map(h => `<li style="margin-left:${(h.level - 1) * 16}px;">${escapeHtml(h.text)}</li>`)
+          .join('')}</ul></nav>`;
+      }
+    }
+
+    const headerHtml = includeHeaderFooter()
+      ? `<div class="meta">${escapeHtml(format)} Format · Exported from ResearchAI · ${new Date().toLocaleDateString()}</div>`
+      : '';
+    const footerHtml = includeHeaderFooter()
+      ? `<footer class="doc-footer">ResearchAI Workspace</footer>`
+      : '';
 
     const fullHTML = `<!DOCTYPE html>
 <html lang="en">
@@ -242,13 +370,17 @@ ${text.split('\n').filter(l => l.trim()).map(l =>
     th { background: #1F2937; color: white; padding: 8px 12px; }
     td { border: 1px solid #e5e7eb; padding: 7px 12px; }
     code { font-family: monospace; background: #f3f4f6; padding: 2px 6px; border-radius: 3px; }
+    .toc { background: #f8fafc; border: 1px solid #e5e7eb; padding: 12px 20px; border-radius: 8px; margin-bottom: 24px; }
     .meta { text-align: center; color: #6B7280; font-size: 10pt; margin-bottom: 32px; }
+    .doc-footer { margin-top: 48px; border-top: 1px solid #e5e7eb; padding-top: 12px; text-align: center; font-size: 9pt; color: #6B7280; }
   </style>
 </head>
 <body>
 <h1>${escapeHtml(title)}</h1>
-<div class="meta">${format} Format · Exported from ResearchAI · ${new Date().toLocaleDateString()}</div>
-${html}
+${headerHtml}
+${tocHtml}
+${safeBody}
+${footerHtml}
 </body>
 </html>`;
 
@@ -259,25 +391,95 @@ ${html}
   // ── TXT Export ───────────────────────────────────────────────
   function toTXT() {
     const title = getDocTitle();
-    const text = getEditorText();
-    const content = `${title}\n${'='.repeat(60)}\n\n${text}\n\n---\nExported from ResearchAI`;
+    const nodes = getFilteredNodes();
+    const text = nodes.map(n => (n.textContent || '').trim()).filter(Boolean).join('\n\n');
+    const footer = includeHeaderFooter() ? '\n\n---\nExported from ResearchAI' : '';
+    const content = `${title}\n${'='.repeat(60)}\n\n${text}${footer}`;
     downloadText(content, `${sanitizeFilename(title)}.txt`, 'text/plain');
     showToast('✅ Text file downloaded!', 'success');
   }
 
-  // ── LaTeX Export ─────────────────────────────────────────────
+  // ── DOM-based LaTeX Export ───────────────────────────────────
+  function escapeLatex(str) {
+    return (str || '')
+      .replace(/\\/g, '\\textbackslash{}')
+      .replace(/([&%$#_{}])/g, '\\$1')
+      .replace(/~/g, '\\textasciitilde{}')
+      .replace(/\^/g, '\\textasciicircum{}');
+  }
+
+  function serializeInlineLatex(node) {
+    if (node.nodeType === Node.TEXT_NODE) return escapeLatex(node.nodeValue || '');
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const tag = node.tagName.toUpperCase();
+    if (tag === 'BR') return ' \\\\\n';
+    if (tag === 'SPAN' && node.classList.contains('equation')) {
+      return `$${(node.textContent || '').trim()}$`;
+    }
+    const inner = Array.from(node.childNodes).map(serializeInlineLatex).join('');
+    if (tag === 'STRONG' || tag === 'B') return `\\textbf{${inner}}`;
+    if (tag === 'EM' || tag === 'I') return `\\textit{${inner}}`;
+    if (tag === 'U') return `\\underline{${inner}}`;
+    if (tag === 'CODE') return `\\texttt{${inner}}`;
+    return inner;
+  }
+
+  function nodeToLatex(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const t = (node.nodeValue || '').trim();
+      return t ? escapeLatex(t) : '';
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const tag = node.tagName.toUpperCase();
+    if (tag === 'HR') return '\\noindent\\rule{\\textwidth}{0.4pt}';
+    if (tag === 'IMG') {
+      const alt = escapeLatex(node.getAttribute('alt') || 'Research figure');
+      return `% [Embedded image omitted in .tex source: ${alt}]\n% \\includegraphics[width=0.9\\textwidth]{figure.png}`;
+    }
+    if (tag === 'H1') return `\\section{${escapeLatex((node.textContent || '').trim())}}`;
+    if (tag === 'H2') return `\\section{${escapeLatex((node.textContent || '').trim())}}`;
+    if (tag === 'H3') return `\\subsection{${escapeLatex((node.textContent || '').trim())}}`;
+    if (tag === 'H4') return `\\subsubsection{${escapeLatex((node.textContent || '').trim())}}`;
+    if (tag === 'PRE') {
+      return `\\begin{verbatim}\n${(node.textContent || '').trimEnd()}\n\\end{verbatim}`;
+    }
+    if (tag === 'BLOCKQUOTE') {
+      return `\\begin{quote}\n${serializeInlineLatex(node).trim()}\n\\end{quote}`;
+    }
+    if (tag === 'UL') {
+      const items = Array.from(node.children).filter(c => c.tagName === 'LI')
+        .map(li => `  \\item ${serializeInlineLatex(li).trim()}`).join('\n');
+      return `\\begin{itemize}\n${items}\n\\end{itemize}`;
+    }
+    if (tag === 'OL') {
+      const items = Array.from(node.children).filter(c => c.tagName === 'LI')
+        .map(li => `  \\item ${serializeInlineLatex(li).trim()}`).join('\n');
+      return `\\begin{enumerate}\n${items}\n\\end{enumerate}`;
+    }
+    if (tag === 'TABLE') {
+      const rows = Array.from(node.querySelectorAll('tr'));
+      if (rows.length === 0) return '';
+      const cols = Math.max(...rows.map(r => r.children.length), 1);
+      const spec = '| ' + Array(cols).fill('l').join(' | ') + ' |';
+      const texRows = rows.map(tr =>
+        Array.from(tr.children).map(c => serializeInlineLatex(c).trim()).join(' & ') + ' \\\\ \\hline'
+      ).join('\n');
+      return `\\begin{tabular}{${spec}}\n\\hline\n${texRows}\n\\end{tabular}`;
+    }
+    return serializeInlineLatex(node).trim();
+  }
+
   function toLaTeX() {
     const title = getDocTitle();
-    const text = getEditorText();
     const format = getFormat();
+    const nodes = getFilteredNodes();
 
     const docClass = format === 'IEEE' ? 'IEEEtran' : format === 'ACM' ? 'acmart' : 'article';
-    const sections = text.split('\n').map(line => {
-      if (line.match(/^# /)) return `\\section{${line.replace(/^# /, '')}}`;
-      if (line.match(/^## /)) return `\\subsection{${line.replace(/^## /, '')}}`;
-      if (line.match(/^### /)) return `\\subsubsection{${line.replace(/^### /, '')}}`;
-      return line ? line : '';
-    }).join('\n');
+    const body = nodes.map(nodeToLatex).filter(Boolean).join('\n\n');
+    const tocCmd = includeTOC() ? '\\tableofcontents\n\n' : '';
+    const bibCmd = includeRefs()
+      ? `\n\\bibliographystyle{${format === 'IEEE' ? 'IEEEtran' : 'plain'}}\n\\bibliography{references}\n`
+      : '';
 
     const latex = `\\documentclass{${docClass}}
 \\usepackage[utf8]{inputenc}
@@ -286,7 +488,7 @@ ${html}
 \\usepackage{cite}
 \\usepackage{hyperref}
 
-\\title{${title}}
+\\title{${escapeLatex(title)}}
 \\author{Author Name}
 \\date{\\today}
 
@@ -294,11 +496,8 @@ ${html}
 
 \\maketitle
 
-${sections}
-
-\\bibliographystyle{${format === 'IEEE' ? 'IEEEtran' : 'plain'}}
-\\bibliography{references}
-
+${tocCmd}${body}
+${bibCmd}
 \\end{document}
 `;
 
@@ -329,3 +528,4 @@ ${sections}
 
   return { toPDF, toDOCX, toMarkdown, toHTML, toTXT, toLaTeX };
 })();
+window.EXPORT = EXPORT;

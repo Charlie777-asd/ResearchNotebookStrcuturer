@@ -6,6 +6,8 @@
 const UPLOAD = (() => {
   let uploadedFiles = [];
   let mergedText = '';
+  let sessionId = null;
+  let sessionToken = null;
 
   // ── Setup drag and drop ──────────────────────────────────────
   function init() {
@@ -15,16 +17,19 @@ const UPLOAD = (() => {
 
     zone.addEventListener('dragover', (e) => {
       e.preventDefault();
-      zone.classList.add('drag-over');
+      zone.classList.add('dragover');
     });
-    zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+    zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
     zone.addEventListener('drop', (e) => {
       e.preventDefault();
-      zone.classList.remove('drag-over');
+      zone.classList.remove('dragover');
       handleFiles(e.dataTransfer.files);
     });
     if (input) {
-      input.addEventListener('change', (e) => handleFiles(e.target.files));
+      input.addEventListener('change', (e) => {
+        handleFiles(e.target.files);
+        input.value = '';
+      });
     }
   }
 
@@ -52,16 +57,21 @@ const UPLOAD = (() => {
       const response = await fetch('/api/upload-multi', { method: 'POST', body: formData });
       const data = await response.json();
 
-      if (data.error) throw new Error(data.error);
+      if (!response.ok || data.error) throw new Error(data.error || `HTTP ${response.status}`);
 
-      uploadedFiles = data.files;
-      mergedText = buildMergedText(data.merged_text_preview, data.files);
+      uploadedFiles = data.files || [];
+      sessionId = data.session_id || null;
+      sessionToken = data.session_token || null;
+      mergedText = buildMergedText(data.merged_text || data.merged_text_preview, uploadedFiles);
 
       setLoadingProgress(60);
       setLoadingMsg('Building semantic document graph...');
 
-      renderFileCards(data.files);
-      showToast(`✅ ${data.files.filter(f => f.status === 'ok').length} file(s) processed — ${(data.total_words || 0).toLocaleString()} words`, 'success');
+      renderFileCards(uploadedFiles);
+      showToast(`✅ ${uploadedFiles.filter(f => f.status === 'ok').length} file(s) processed — ${(data.total_words || 0).toLocaleString()} words`, 'success');
+      if (data.truncated) {
+        showToast(`⚠️ Uploaded text exceeded ${(data.total_chars || 0).toLocaleString()} char session cap and was truncated.`, 'warning');
+      }
 
       // Enable AI actions
       const analyzeBtn = document.getElementById('analyzeBtn');
@@ -73,7 +83,7 @@ const UPLOAD = (() => {
 
       // Store for app
       if (window.APP) {
-        APP.setDocumentText(mergedText, data.files);
+        APP.setDocumentText(mergedText, uploadedFiles, { sessionId, sessionToken });
       }
 
       setLoadingProgress(80);
@@ -99,8 +109,8 @@ const UPLOAD = (() => {
     }
   }
 
-  function buildMergedText(preview, files) {
-    return preview || files.map(f => `[Source: ${f.filename}]`).join('\n');
+  function buildMergedText(fullText, files) {
+    return fullText || files.map(f => `[Source: ${f.filename}]`).join('\n');
   }
 
   function renderFileCards(files) {
@@ -109,15 +119,15 @@ const UPLOAD = (() => {
     container.innerHTML = '';
     files.forEach(f => {
       const card = document.createElement('div');
-      card.className = 'file-card';
+      card.className = 'uploaded-file-item';
       const ok = f.status === 'ok';
       card.innerHTML = `
-        <div class="file-icon">${getFileIcon(f.filename)}</div>
-        <div class="file-info">
-          <div class="file-name">${escapeHtml(f.filename)}</div>
-          <div class="file-meta">${ok ? `${f.type?.toUpperCase() || 'FILE'} · ${(f.word_count || 0).toLocaleString()} words · ${f.pages || 1} page(s)` : f.error || 'Error processing'}</div>
+        <div class="uploaded-file-icon">${getFileIcon(f.filename)}</div>
+        <div class="uploaded-file-info">
+          <div class="uploaded-file-name">${escapeHtml(f.filename)}</div>
+          <div class="uploaded-file-meta">${ok ? `${escapeHtml((f.type || 'FILE').toUpperCase())} · ${(f.word_count || 0).toLocaleString()} words · ${f.pages || 1} page(s)` : escapeHtml(f.error || 'Error processing')}</div>
         </div>
-        <div class="file-status">${ok ? '✅' : '❌'}</div>`;
+        <div class="uploaded-file-status ${ok ? 'status-ok' : 'status-err'}">${ok ? 'OK' : 'ERR'}</div>`;
       container.appendChild(card);
     });
   }
@@ -126,19 +136,21 @@ const UPLOAD = (() => {
     const container = document.getElementById('uploadedFiles');
     if (!container) return;
     const card = document.createElement('div');
-    card.className = 'file-card';
+    card.className = 'uploaded-file-item';
     card.innerHTML = `
-      <div class="file-icon">${getFileIcon(filename)}</div>
-      <div class="file-info">
-        <div class="file-name">${escapeHtml(filename)}</div>
-        <div class="file-meta" style="color:var(--danger);">${escapeHtml(error)}</div>
+      <div class="uploaded-file-icon">${getFileIcon(filename)}</div>
+      <div class="uploaded-file-info">
+        <div class="uploaded-file-name">${escapeHtml(filename)}</div>
+        <div class="uploaded-file-meta" style="color:var(--col-danger);">${escapeHtml(error)}</div>
       </div>
-      <div class="file-status">❌</div>`;
+      <div class="uploaded-file-status status-err">ERR</div>`;
     container.appendChild(card);
   }
 
   function getMergedText() { return mergedText; }
   function getFiles() { return uploadedFiles; }
+  function getSession() { return { sessionId, sessionToken }; }
 
-  return { init, handleFiles, getMergedText, getFiles };
+  return { init, handleFiles, getMergedText, getFiles, getSession };
 })();
+window.UPLOAD = UPLOAD;

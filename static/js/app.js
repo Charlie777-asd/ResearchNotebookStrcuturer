@@ -87,19 +87,54 @@ const APP = (() => {
     if (window.EDITOR) EDITOR.init();
     if (window.UPLOAD) UPLOAD.init();
     if (window.VERSIONS) VERSIONS.init();
-    if (window.TREE)   TREE.renderDefault();
+    if (window.TREE) TREE.renderDefault();
 
     // Health check
     checkHealth();
 
-    // Handle query params (template, upload, etc.)
+    // Handle query params (template, upload, paste, project, or autosave recovery)
     const params = new URLSearchParams(window.location.search);
     const start = params.get('start') || '';
     if (start.startsWith('template-')) {
       loadTemplate(start.replace('template-', ''));
     } else if (start === 'upload') {
-      document.getElementById('sidebarFileInput')?.click();
+      const structTab = document.getElementById('tab-structure');
+      if (structTab) switchLeftTab(structTab);
+      if (window.innerWidth <= 768) toggleMobilePanel('left', true);
+      const zone = document.getElementById('sidebarUploadZone');
+      if (zone) {
+        zone.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        zone.classList.add('dragover');
+        setTimeout(() => zone.classList.remove('dragover'), 1800);
+      }
+      showToast('📁 Drop files or click the upload box to select research files', 'info');
+    } else if (start === 'paste') {
+      openPasteNotesModal();
+    } else if (start.startsWith('project-')) {
+      loadProject(start.replace('project-', ''));
+    } else if (window.VERSIONS) {
+      const recovered = VERSIONS.recoverAutosave();
+      if (recovered) {
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const restructureBtn = document.getElementById('restructureBtn');
+        const generateBtn = document.getElementById('generateBtn');
+        if (analyzeBtn) analyzeBtn.disabled = false;
+        if (restructureBtn) restructureBtn.disabled = false;
+        if (generateBtn) generateBtn.disabled = false;
+      }
     }
+
+    // Protect unsaved changes against accidental navigation or refresh
+    window.addEventListener('beforeunload', (e) => {
+      if (window.VERSIONS && VERSIONS.isDirty()) {
+        VERSIONS.autosave();
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (window.VERSIONS && VERSIONS.isDirty()) VERSIONS.autosave();
+    });
 
     // Keyboard shortcuts
     document.addEventListener('keydown', globalKeydown);
@@ -151,10 +186,12 @@ const APP = (() => {
       }
     });
 
-    // Placeholder behavior for editor
+    // Placeholder behavior for editor — only normalize empty whitespace/BR nodes
     if (editorContent) {
       editorContent.addEventListener('focus', () => {
-        if (!editorContent.textContent.trim()) editorContent.innerHTML = '';
+        if (!editorContent.textContent.trim() && !editorContent.querySelector('img, table, hr, pre')) {
+          editorContent.innerHTML = '';
+        }
       });
     }
   }
@@ -164,29 +201,51 @@ const APP = (() => {
     if (e.key === 'Escape') {
       document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open'));
       document.getElementById('aiPopover')?.classList.add('hidden');
+      closeMobilePanels();
       if (window.EDITOR) EDITOR.closeFindBar();
     }
   }
 
   // ── Health check ──────────────────────────────────────────────
+  async function fetchHealthWithTimeout(timeoutMs = 10000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const r = await fetch('/api/health', { signal: controller.signal });
+      const data = await r.json();
+      return { ok: r.ok, data };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function checkHealth() {
     const dot = document.getElementById('wsStatusDot');
     const text = document.getElementById('wsStatusText');
     try {
-      const r = await fetch('/api/health');
-      const data = await r.json();
-      if (data.status === 'ok') {
+      const { ok, data } = await fetchHealthWithTimeout(10000);
+      if (ok && data.status === 'ok') {
         if (dot) dot.className = 'ws-status-dot';
         if (text) text.textContent = data.model || 'Connected';
       } else {
         if (dot) dot.className = 'ws-status-dot error';
-        if (text) text.textContent = 'API Error';
+        if (text) text.textContent = data.configured === false ? 'API Key Missing' : 'API Error';
         showToast('⚠️ AI API error: ' + (data.message || 'Unknown'), 'error');
       }
     } catch {
       if (dot) dot.className = 'ws-status-dot error';
       if (text) text.textContent = 'Offline';
     }
+  }
+
+  function syncActionButtons(hasEditorText = false) {
+    const enabled = Boolean(hasEditorText || (rawDocText && rawDocText.trim()));
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const restructureBtn = document.getElementById('restructureBtn');
+    const generateBtn = document.getElementById('generateBtn');
+    if (analyzeBtn) analyzeBtn.disabled = !enabled;
+    if (restructureBtn) restructureBtn.disabled = !enabled;
+    if (generateBtn) generateBtn.disabled = !enabled;
   }
 
   // ── Left sidebar tabs ─────────────────────────────────────────
@@ -216,9 +275,9 @@ const APP = (() => {
   }
 
   // ── Document text management ──────────────────────────────────
-  function setDocumentText(text, files) {
+  function setDocumentText(text, files, session = null) {
     rawDocText = text;
-    if (window.AI) AI.setDocumentContext(text);
+    if (window.AI) AI.setDocumentContext(text, session);
 
     // Update references panel
     const refsList = document.getElementById('refsList');
@@ -226,7 +285,7 @@ const APP = (() => {
       const refs = extractReferences(text);
       if (refs.length > 0) {
         refsList.innerHTML = refs.slice(0, 20).map(r =>
-          `<div class="citation-item"><div class="citation-ref">Detected Reference</div><div class="citation-text">${escapeHtml(r)}</div></div>`
+          `<div class="ref-item"><div class="citation-ref">Detected Reference</div><div class="citation-text">${escapeHtml(r)}</div></div>`
         ).join('');
       }
     }
@@ -285,21 +344,13 @@ const APP = (() => {
 
   // ── Smart restructure ─────────────────────────────────────────
   async function restructureDocument() {
-    if (!rawDocText) {
-      showToast('⚠️ Upload a document first', 'error');
+    if (!rawDocText && !EDITOR.getText().trim()) {
+      showToast('⚠️ Upload a document or enter notes first', 'error');
       return;
     }
-    showLoading('Smart restructuring your document…');
-    startLoadingMessages();
-
-    const format = document.getElementById('formatSelect')?.value?.toUpperCase() || 'IEEE';
-
     try {
-      // Use generate with the raw text
-      await AI.generatePaper(structuredData, rawDocText);
-      stopLoadingMessages();
+      await AI.generatePaper(structuredData, rawDocText || EDITOR.getText());
     } catch (err) {
-      stopLoadingMessages();
       hideLoading();
       showToast('❌ Restructure failed: ' + err.message, 'error');
     }
@@ -307,14 +358,9 @@ const APP = (() => {
 
   // ── Generate full paper ───────────────────────────────────────
   async function generatePaper() {
-    showLoading('Generating your research paper…');
-    startLoadingMessages();
-    setLoadingProgress(5);
     try {
       await AI.generatePaper(structuredData, rawDocText || EDITOR.getText());
-      stopLoadingMessages();
     } catch (err) {
-      stopLoadingMessages();
       hideLoading();
       showToast('❌ Generation failed: ' + err.message, 'error');
     }
@@ -342,10 +388,10 @@ const APP = (() => {
     const range = sel.getRangeAt(0);
     const rect = range.getBoundingClientRect();
 
-    const top  = Math.min(window.innerHeight - 350, Math.max(10, rect.bottom + 8));
+    const top = Math.min(window.innerHeight - 350, Math.max(10, rect.bottom + 8));
     const left = Math.max(10, Math.min(window.innerWidth - 240, rect.left));
 
-    popover.style.top  = `${top}px`;
+    popover.style.top = `${top}px`;
     popover.style.left = `${left}px`;
     popover.classList.remove('hidden');
   }
@@ -379,11 +425,9 @@ const APP = (() => {
   function applyAiResult() {
     const result = AI.getCurrentResult();
     if (!result) { closeModal('aiResultModal'); return; }
-    EDITOR.restoreSelection();
-    document.execCommand('insertText', false, result);
+    const mode = AI.getInsertMode ? AI.getInsertMode() : 'replace-selection';
+    EDITOR.insertAiResult(result, mode);
     closeModal('aiResultModal');
-    EDITOR.updateWordCount();
-    EDITOR.updateOutline();
     showToast('✅ AI changes applied', 'success');
   }
 
@@ -465,18 +509,18 @@ const APP = (() => {
     const barsEl = document.getElementById('scoreBars');
     if (barsEl && data.breakdown) {
       const bars = [
-        { label: 'Structure',    val: data.breakdown.structure_completeness, max: 15 },
-        { label: 'Citations',    val: data.breakdown.citation_quality, max: 10 },
-        { label: 'Novelty',      val: data.breakdown.novelty, max: 15 },
-        { label: 'Grammar',      val: data.breakdown.grammar_language, max: 10 },
-        { label: 'Academic Tone',val: data.breakdown.academic_tone, max: 10 },
-        { label: 'Methodology',  val: data.breakdown.methodology, max: 15 },
-        { label: 'Results',      val: data.breakdown.result_clarity, max: 10 },
-        { label: 'Flow',         val: data.breakdown.logical_flow, max: 10 },
+        { label: 'Structure', val: data.breakdown.structure_completeness, max: 15 },
+        { label: 'Citations', val: data.breakdown.citation_quality, max: 10 },
+        { label: 'Novelty', val: data.breakdown.novelty, max: 15 },
+        { label: 'Grammar', val: data.breakdown.grammar_language, max: 10 },
+        { label: 'Academic Tone', val: data.breakdown.academic_tone, max: 10 },
+        { label: 'Methodology', val: data.breakdown.methodology, max: 15 },
+        { label: 'Results', val: data.breakdown.result_clarity, max: 10 },
+        { label: 'Flow', val: data.breakdown.logical_flow, max: 10 },
       ];
       barsEl.innerHTML = bars.map(b => `
         <div class="score-bar-item">
-          <div class="score-bar-header">
+          <div class="score-bar-label">
             <span>${b.label}</span>
             <span>${b.val || 0}/${b.max}</span>
           </div>
@@ -487,15 +531,15 @@ const APP = (() => {
     } else if (barsEl && (data.clarity !== undefined)) {
       // Legacy score format
       const bars = [
-        { label: 'Clarity',      val: data.clarity || 0,      max: 25 },
-        { label: 'Methodology',  val: data.methodology || 0,  max: 25 },
+        { label: 'Clarity', val: data.clarity || 0, max: 25 },
+        { label: 'Methodology', val: data.methodology || 0, max: 25 },
         { label: 'Completeness', val: data.completeness || 0, max: 25 },
-        { label: 'Originality',  val: data.originality || 0,  max: 25 },
+        { label: 'Originality', val: data.originality || 0, max: 25 },
       ];
       barsEl.innerHTML = bars.map(b => `
         <div class="score-bar-item">
-          <div class="score-bar-header"><span>${b.label}</span><span>${b.val}/${b.max}</span></div>
-          <div class="score-bar-track"><div class="score-bar-fill" style="width:${(b.val/b.max*100)}%;"></div></div>
+          <div class="score-bar-label"><span>${b.label}</span><span>${b.val}/${b.max}</span></div>
+          <div class="score-bar-track"><div class="score-bar-fill" style="width:${(b.val / b.max * 100)}%;"></div></div>
         </div>`).join('');
     }
 
@@ -513,9 +557,9 @@ const APP = (() => {
       const recs = data.recommendations || data.critical_issues?.map(i => ({ priority: 'High', action: i })) || [];
       recsEl.innerHTML = recs.map(r => {
         const prio = (r.priority || 'Medium').toLowerCase();
-        return `<div class="rec-item ${prio}">
-          <span class="rec-priority ${prio}">${r.priority || 'Medium'}</span>
-          <div>${escapeHtml(r.action || r)}${r.section ? ` <em style="color:var(--text-light);">(${r.section})</em>` : ''}</div>
+        return `<div class="rec-card ${escapeHtml(prio)}">
+          <span class="rec-priority ${escapeHtml(prio)}">${escapeHtml(r.priority || 'Medium')}</span>
+          <div class="rec-text">${escapeHtml(r.action || r)}${r.section ? ` <em style="color:var(--col-text-light);">(${escapeHtml(r.section)})</em>` : ''}</div>
         </div>`;
       }).join('');
     }
@@ -534,19 +578,15 @@ const APP = (() => {
   // ── Citation conversion ───────────────────────────────────────
   async function convertCitations(type) {
     const text = EDITOR.getText();
-    if (!text) { showToast('⚠️ Nothing to convert', 'error'); return; }
+    if (!text.trim()) { showToast('⚠️ Nothing to convert', 'error'); return; }
 
-    const actionMap = { 'apa-ieee': 'convert_apa_ieee', 'ieee-apa': 'convert_ieee_apa', 'apa-nature': 'convert_apa_ieee' };
+    const actionMap = {
+      'apa-ieee': 'convert_apa_ieee',
+      'ieee-apa': 'convert_ieee_apa',
+      'apa-nature': 'convert_apa_nature'
+    };
     showToast('⏳ Converting citations…', 'info');
-
-    const modal = document.getElementById('aiResultModal');
-    const content = document.getElementById('aiResultContent');
-    const titleEl = document.getElementById('aiResultTitle');
-    if (titleEl) titleEl.textContent = `Converting Citations (${type.replace('-', ' → ').toUpperCase()})`;
-    if (content) content.textContent = '';
-    if (modal) modal.classList.add('open');
-
-    await AI.rewriteSection(text.slice(0, 3000), actionMap[type] || 'convert_apa_ieee', 'References');
+    await AI.rewriteSection(text, actionMap[type] || 'convert_apa_ieee', 'References');
   }
 
   // ── Load template ─────────────────────────────────────────────
@@ -559,15 +599,15 @@ const APP = (() => {
       if (!tmpl) { hideLoading(); return; }
 
       const sections = tmpl.sections.map(s =>
-        `<h2>${s}</h2><p>[Write your ${s} here...]</p><p></p>`
+        `<h2>${escapeHtml(s)}</h2><p>[Write your ${escapeHtml(s)} here...]</p><p></p>`
       ).join('\n');
 
-      const docContent = `<h1>${tmpl.name}</h1>
-<p style="text-align:center;font-style:italic;color:var(--text-muted);">Template: ${tmpl.format} Format</p>
+      const docContent = `<h1>${escapeHtml(tmpl.name)}</h1>
+<p style="text-align:center;font-style:italic;color:var(--col-text-muted);">Template: ${escapeHtml(tmpl.format)} Format</p>
 <hr>
 ${sections}`;
 
-      EDITOR.setContent(docContent);
+      EDITOR.setRawHTML(docContent);
 
       const docName = document.getElementById('docName');
       if (docName) docName.textContent = `New ${tmpl.name}`;
@@ -605,6 +645,108 @@ ${sections}`;
     closeModal('saveVersionModal');
   }
 
+  // ── Paste Notes & Project Loading ─────────────────────────────
+  function openPasteNotesModal() {
+    const modal = document.getElementById('pasteNotesModal');
+    const input = document.getElementById('pasteNotesInput');
+    if (modal) modal.classList.add('open');
+    if (input) setTimeout(() => input.focus(), 80);
+  }
+
+  function confirmPasteNotes() {
+    const input = document.getElementById('pasteNotesInput');
+    const text = input?.value?.trim() || '';
+    if (!text) {
+      showToast('⚠️ Please paste some research notes first', 'error');
+      return;
+    }
+    EDITOR.setMarkdownContent(text);
+    setDocumentText(text, []);
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const restructureBtn = document.getElementById('restructureBtn');
+    const generateBtn = document.getElementById('generateBtn');
+    if (analyzeBtn) analyzeBtn.disabled = false;
+    if (restructureBtn) restructureBtn.disabled = false;
+    if (generateBtn) generateBtn.disabled = false;
+    if (window.VERSIONS) VERSIONS.autosave();
+    closeModal('pasteNotesModal');
+    if (input) input.value = '';
+    showToast('✅ Notes loaded into workspace', 'success');
+  }
+
+  function loadProject(projectId) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('researchai_projects') || '[]');
+      const found = saved.find(p => String(p.id) === String(projectId));
+      if (found) {
+        const docName = document.getElementById('docName');
+        if (docName && found.title) docName.textContent = found.title;
+        if (found.content) {
+          EDITOR.setRawHTML(found.content);
+          setDocumentText(EDITOR.getText(), []);
+        }
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const restructureBtn = document.getElementById('restructureBtn');
+        const generateBtn = document.getElementById('generateBtn');
+        if (analyzeBtn) analyzeBtn.disabled = false;
+        if (restructureBtn) restructureBtn.disabled = false;
+        if (generateBtn) generateBtn.disabled = false;
+        showToast(`✅ Opened project: ${found.title}`, 'success');
+        return;
+      }
+    } catch { /* ignore */ }
+
+    const sampleDocs = {
+      '1': { title: 'Deep Learning for Medical Imaging', format: 'ieee', body: '<h1>Deep Learning for Medical Imaging</h1><h2>Abstract</h2><p>Sample research workspace draft loaded from recent projects. Upload your files or edit directly.</p>' },
+      '2': { title: 'Systematic Review: NLP in Education', format: 'apa', body: '<h1>Systematic Review: NLP in Education</h1><h2>Abstract</h2><p>Sample systematic review workspace draft. Upload your source notes to begin analysis.</p>' },
+      '3': { title: 'CRISPR Gene Editing: A Survey', format: 'nature', body: '<h1>CRISPR Gene Editing: A Survey</h1><h2>Abstract</h2><p>Sample survey workspace draft. Upload your research notes or paste content to continue.</p>' }
+    };
+    const sample = sampleDocs[String(projectId)];
+    if (sample) {
+      const docName = document.getElementById('docName');
+      if (docName) docName.textContent = sample.title;
+      const sel = document.getElementById('formatSelect');
+      if (sel) sel.value = sample.format;
+      EDITOR.setRawHTML(sample.body);
+      setDocumentText(EDITOR.getText(), []);
+      const analyzeBtn = document.getElementById('analyzeBtn');
+      const restructureBtn = document.getElementById('restructureBtn');
+      const generateBtn = document.getElementById('generateBtn');
+      if (analyzeBtn) analyzeBtn.disabled = false;
+      if (restructureBtn) restructureBtn.disabled = false;
+      if (generateBtn) generateBtn.disabled = false;
+      showToast(`✅ Loaded sample project: ${sample.title}`, 'info');
+    }
+  }
+
+  // ── Mobile Panel Drawers ──────────────────────────────────────
+  function toggleMobilePanel(side, forceOpen = null) {
+    const left = document.getElementById('wsLeftSidebar');
+    const right = document.getElementById('wsRightSidebar');
+    const backdrop = document.getElementById('wsDrawerBackdrop');
+    const leftBtn = document.getElementById('mobileLeftBtn');
+    const rightBtn = document.getElementById('mobileRightBtn');
+
+    const target = side === 'left' ? left : right;
+    const other = side === 'left' ? right : left;
+    if (!target) return;
+
+    const shouldOpen = forceOpen !== null ? forceOpen : !target.classList.contains('mobile-open');
+    if (other) other.classList.remove('mobile-open');
+    target.classList.toggle('mobile-open', shouldOpen);
+    if (backdrop) backdrop.classList.toggle('open', shouldOpen);
+    if (leftBtn) leftBtn.setAttribute('aria-expanded', String(side === 'left' && shouldOpen));
+    if (rightBtn) rightBtn.setAttribute('aria-expanded', String(side === 'right' && shouldOpen));
+  }
+
+  function closeMobilePanels() {
+    document.getElementById('wsLeftSidebar')?.classList.remove('mobile-open');
+    document.getElementById('wsRightSidebar')?.classList.remove('mobile-open');
+    document.getElementById('wsDrawerBackdrop')?.classList.remove('open');
+    document.getElementById('mobileLeftBtn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('mobileRightBtn')?.setAttribute('aria-expanded', 'false');
+  }
+
   // ── Modals ────────────────────────────────────────────────────
   function closeModal(id) {
     document.getElementById(id)?.classList.remove('open');
@@ -616,16 +758,20 @@ ${sections}`;
   }
 
   async function checkHealthHome() {
+    const dot = document.getElementById('statusDot');
+    const text = document.getElementById('statusText');
     try {
-      const r = await fetch('/api/health');
-      const data = await r.json();
-      const dot = document.getElementById('statusDot');
-      const text = document.getElementById('statusText');
-      if (dot) dot.className = data.status === 'ok' ? 'ws-status-dot' : 'ws-status-dot error';
-      if (text) text.textContent = data.status === 'ok' ? (data.model || 'Connected') : 'Error';
+      const { ok, data } = await fetchHealthWithTimeout(10000);
+      if (ok && data.status === 'ok') {
+        if (dot) dot.className = 'ws-status-dot';
+        if (text) text.textContent = data.model || 'Connected';
+      } else {
+        if (dot) dot.className = 'ws-status-dot error';
+        if (text) text.textContent = data.configured === false ? 'API Key Missing' : 'API Error';
+      }
     } catch {
-      const dot = document.getElementById('statusDot');
       if (dot) dot.className = 'ws-status-dot error';
+      if (text) text.textContent = 'Offline';
     }
   }
 
@@ -633,6 +779,7 @@ ${sections}`;
   return {
     init,
     checkHealth,
+    syncActionButtons,
     switchLeftTab,
     switchRightTab,
     setDocumentText,
@@ -650,12 +797,18 @@ ${sections}`;
     scoreDocument,
     convertCitations,
     loadTemplate,
+    openPasteNotesModal,
+    confirmPasteNotes,
+    loadProject,
+    toggleMobilePanel,
+    closeMobilePanels,
     saveVersion,
     confirmSaveVersion,
     closeModal,
     initHomePage
   };
 })();
+window.APP = APP;
 
 /* ── Bootstrap on DOM ready ───────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {

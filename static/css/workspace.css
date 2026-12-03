@@ -651,6 +651,14 @@ body {
   margin: 0 auto var(--space-4);
 }
 
+/* ── Mobile Drawers ─────────────────────────────────────────── */
+.ws-mobile-toggle {
+  display: none;
+}
+.ws-drawer-backdrop {
+  display: none;
+}
+
 /* ── Workspace Responsive ───────────────────────────────────── */
 @media (max-width: 1024px) {
   .workspace-shell {
@@ -659,17 +667,50 @@ body {
 }
 
 @media (max-width: 768px) {
+  .ws-mobile-toggle {
+    display: inline-flex;
+  }
   .workspace-shell {
     grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr auto;
+    grid-template-rows: auto 1fr;
   }
-  .ws-left { display: none; }
-  .ws-right { display: none; }
+  .ws-left,
+  .ws-right {
+    position: fixed;
+    top: 56px;
+    bottom: 0;
+    width: min(320px, 88vw);
+    z-index: var(--z-overlay);
+    transition: transform var(--dur) var(--ease);
+    box-shadow: var(--shadow-xl);
+  }
+  .ws-left {
+    left: 0;
+    transform: translateX(-105%);
+  }
+  .ws-left.mobile-open {
+    transform: translateX(0);
+  }
+  .ws-right {
+    right: 0;
+    transform: translateX(105%);
+  }
+  .ws-right.mobile-open {
+    transform: translateX(0);
+  }
+  .ws-drawer-backdrop.open {
+    display: block;
+    position: fixed;
+    inset: 56px 0 0 0;
+    background: rgba(15, 23, 42, 0.35);
+    z-index: calc(var(--z-overlay) - 1);
+  }
   .ws-editor { grid-column: 1; }
   .editor-canvas { padding: var(--space-4); }
   .page { border-radius: var(--radius); }
   .editor-content { padding: 24px 24px; }
   .page-header, .page-footer { padding: 10px 24px; }
+  .ws-status { display: none; }
 }
 
 /* ── Workspace Panels ───────────────────────────────────────── */
