@@ -5,6 +5,7 @@
 
 const UPLOAD = (() => {
   let uploadedFiles = [];
+  let sourceBlocks = [];
   let mergedText = '';
   let sessionId = null;
   let sessionToken = null;
@@ -60,42 +61,24 @@ const UPLOAD = (() => {
       if (!response.ok || data.error) throw new Error(data.error || `HTTP ${response.status}`);
 
       uploadedFiles = data.files || [];
+      sourceBlocks = data.blocks || [];
       sessionId = data.session_id || null;
       sessionToken = data.session_token || null;
       mergedText = buildMergedText(data.merged_text || data.merged_text_preview, uploadedFiles);
 
-      setLoadingProgress(60);
-      setLoadingMsg('Building semantic document graph...');
+      setLoadingProgress(75);
+      setLoadingMsg('Extracted ' + sourceBlocks.length + ' source blocks…');
 
       renderFileCards(uploadedFiles);
-      showToast(`✅ ${uploadedFiles.filter(f => f.status === 'ok').length} file(s) processed — ${(data.total_words || 0).toLocaleString()} words`, 'success');
+      showToast(`✅ ${uploadedFiles.filter(f => f.status === 'ok').length} file(s) · ${sourceBlocks.length} source blocks (${(data.total_words || 0).toLocaleString()} words)`, 'success');
       if (data.truncated) {
         showToast(`⚠️ Uploaded text exceeded ${(data.total_chars || 0).toLocaleString()} char session cap and was truncated.`, 'warning');
       }
 
-      // Enable AI actions
-      const analyzeBtn = document.getElementById('analyzeBtn');
-      const restructureBtn = document.getElementById('restructureBtn');
-      const generateBtn = document.getElementById('generateBtn');
-      if (analyzeBtn) analyzeBtn.disabled = false;
-      if (restructureBtn) restructureBtn.disabled = false;
-      if (generateBtn) generateBtn.disabled = false;
-
-      // Store for app
       if (window.APP) {
-        APP.setDocumentText(mergedText, uploadedFiles, { sessionId, sessionToken });
+        APP.setDocumentText(mergedText, uploadedFiles, { sessionId, sessionToken, blocks: sourceBlocks });
       }
-
-      setLoadingProgress(80);
-      setLoadingMsg('Analyzing research structure...');
-
-      // Auto-run structure analysis
-      setTimeout(async () => {
-        try {
-          if (window.APP) await APP.runStructureAnalysis();
-        } catch (e) { /* non-fatal */ }
-        hideLoading();
-      }, 800);
+      hideLoading();
 
     } catch (err) {
       hideLoading();
@@ -149,8 +132,9 @@ const UPLOAD = (() => {
 
   function getMergedText() { return mergedText; }
   function getFiles() { return uploadedFiles; }
+  function getBlocks() { return sourceBlocks; }
   function getSession() { return { sessionId, sessionToken }; }
 
-  return { init, handleFiles, getMergedText, getFiles, getSession };
+  return { init, handleFiles, getMergedText, getFiles, getBlocks, getSession };
 })();
 window.UPLOAD = UPLOAD;

@@ -209,112 +209,30 @@ const AI = (() => {
     return fullText;
   }
 
-  // ── Generate full paper (streaming) ──────────────────────────
-  async function generatePaper(structuredData, rawText) {
-    const format = document.getElementById('formatSelect')?.value?.toUpperCase() || 'IEEE';
-
-    showLoading('Generating your research paper…');
-    setLoadingProgress(10);
-    const msgs = [
-      'Structuring introduction…',
-      'Writing methodology section…',
-      'Formulating results…',
-      'Writing discussion…',
-      'Generating references…',
-      'Polishing academic language…',
-      'Finalizing paper…',
-    ];
-    let msgIdx = 0;
-    const msgTimer = setInterval(() => {
-      setLoadingMsg(msgs[msgIdx % msgs.length]);
-      setLoadingProgress(10 + msgIdx * 12);
-      msgIdx++;
-    }, 1800);
-
-    let fullPaper = '';
-    try {
-      await streamFromEndpoint(
-        '/api/generate',
-        {
-          text: rawText || EDITOR.getText(),
-          session_id: sessionId,
-          format,
-          structured: structuredData || {}
-        },
-        (token) => {
-          fullPaper += token;
-        },
-        (full) => {
-          clearInterval(msgTimer);
-          EDITOR.setMarkdownContent(full);
-          documentContext = full;
-          EDITOR.updateOutline();
-          hideLoading();
-          showToast('✅ Paper generated!', 'success');
-          if (window.VERSIONS) VERSIONS.autosave();
-          if (window.TREE) TREE.renderDefault();
-        },
-        (err) => {
-          clearInterval(msgTimer);
-          hideLoading();
-          showToast('❌ Error: ' + err, 'error');
-        }
-      );
-    } catch (e) {
-      clearInterval(msgTimer);
-      hideLoading();
-      showToast('❌ Generation failed: ' + e.message, 'error');
-    }
+  // ── Source-Preserving Research Structuring ────────────────────
+  async function structureResearch(payload) {
+    const response = await fetch('/api/structure-research', {
+      method: 'POST',
+      headers: buildHeaders(),
+      body: JSON.stringify({
+        ...payload,
+        session_id: payload.session_id ?? sessionId
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Structuring failed: HTTP ${response.status}`);
+    return data;
   }
 
-  // ── Generate a missing section ────────────────────────────────
-  async function generateSection(sectionId, sectionLabel) {
-    showToast(`⏳ Generating ${sectionLabel}…`, 'info');
-
-    const container = document.getElementById('aiResultContent');
-    const modal = document.getElementById('aiResultModal');
-    const title = document.getElementById('aiResultTitle');
-
-    const applyBtn = document.getElementById('applyAiResultBtn');
-    if (applyBtn) applyBtn.disabled = true;
-    if (title) title.textContent = `Generating: ${sectionLabel}`;
-    if (container) {
-      container.style.color = 'var(--col-text)';
-      container.textContent = '';
-    }
-    if (modal) modal.classList.add('open');
-
-    currentAiResult = '';
-    currentInsertMode = 'append-section';
-    if (window.EDITOR) EDITOR.clearSavedSelection();
-
-    const activeContext = [documentContext, window.EDITOR ? EDITOR.getText() : ''].filter(Boolean).join('\n\n');
-
-    await streamFromEndpoint(
-      '/api/generate-section',
-      {
-        section: sectionId,
-        context: activeContext,
-        session_id: sessionId,
-        format: document.getElementById('formatSelect')?.value?.toUpperCase() || 'IEEE'
-      },
-      (token, full) => {
-        if (container) container.textContent = full;
-      },
-      (full) => {
-        currentAiResult = full;
-        if (applyBtn) applyBtn.disabled = !full.trim();
-        if (title) title.textContent = `Generated: ${sectionLabel}`;
-      },
-      (err) => {
-        if (container) {
-          container.style.color = 'var(--col-danger)';
-          container.textContent = '❌ Error: ' + err;
-        }
-        if (applyBtn) applyBtn.disabled = true;
-        showToast('❌ ' + err, 'error');
-      }
-    );
+  async function reassembleDocument(payload) {
+    const response = await fetch('/api/assemble-document', {
+      method: 'POST',
+      headers: buildHeaders(),
+      body: JSON.stringify(payload)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Reassembly failed: HTTP ${response.status}`);
+    return data;
   }
 
   // ── Quality Score ─────────────────────────────────────────────
@@ -365,8 +283,8 @@ const AI = (() => {
   return {
     sendChat, appendChatBubble,
     rewriteSection,
-    generatePaper,
-    generateSection,
+    structureResearch,
+    reassembleDocument,
     getQualityScore,
     analyzeStructure,
     setDocumentContext,

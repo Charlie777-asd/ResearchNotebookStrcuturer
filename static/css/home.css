@@ -890,6 +890,52 @@
 }
 
 /* ── Templates Grid ─────────────────────────────────────────── */
+.modes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-5);
+}
+.mode-card {
+  background: var(--col-card);
+  border: 1.5px solid var(--col-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  transition: all var(--dur) var(--ease-spring);
+}
+.mode-card:hover {
+  transform: translateY(-5px);
+  border-color: var(--col-primary);
+  box-shadow: var(--shadow-lg);
+}
+.mode-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--col-primary);
+  background: rgba(37,99,235,0.08);
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  margin-bottom: var(--space-4);
+}
+.mode-cta {
+  margin-top: auto;
+  padding-top: var(--space-4);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--col-primary);
+}
+@media (max-width: 1024px) {
+  .modes-grid { grid-template-columns: 1fr; }
+}
+
+/* ── Templates Grid ─────────────────────────────────────────── */
 .templates-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

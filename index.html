@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="ResearchAI — The world's most advanced AI Research Workspace. Transform scattered notes into publication-ready papers with intelligent semantic editing, citation management, and AI-driven restructuring.">
-  <meta name="keywords" content="AI research, academic writing, paper generation, citation management, PhD thesis, journal publication">
-  <title>ResearchAI — World's Most Advanced AI Research Workspace</title>
+  <meta name="description" content="ResearchAI — Document-First Academic Workspace. Create blank manuscripts, organize source research notes into academic templates without fabrication, and edit existing DOCX/PDF documents.">
+  <meta name="keywords" content="academic document editor, research structuring, IEEE template, APA template, DOCX export, PDF export">
+  <title>ResearchAI — Document-First Academic Research Workspace</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563EB'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='34' fill='white'%3E%E2%9A%9B%3C/text%3E%3C/svg%3E">
 
   <!-- Preconnect -->
@@ -48,10 +48,10 @@
       </a>
 
       <div class="nav-links" role="menubar">
-        <button class="nav-link" role="menuitem" onclick="scrollToSection('features')">Features</button>
-        <button class="nav-link" role="menuitem" onclick="scrollToSection('projects')">Projects</button>
+        <button class="nav-link" role="menuitem" onclick="scrollToSection('modes')">Modes</button>
+        <button class="nav-link" role="menuitem" onclick="scrollToSection('features')">Editor</button>
         <button class="nav-link" role="menuitem" onclick="scrollToSection('templates')">Templates</button>
-        <button class="nav-link" role="menuitem" onclick="scrollToSection('upload-section')">Upload</button>
+        <button class="nav-link" role="menuitem" onclick="scrollToSection('projects')">Projects</button>
       </div>
 
       <div class="nav-cta">
@@ -59,8 +59,8 @@
           <div class="ws-status-dot loading" id="statusDot"></div>
           <span id="statusText">Connecting…</span>
         </div>
-        <button class="btn btn-primary btn-sm" id="openWorkspaceBtn" onclick="openWorkspace()" aria-label="Open Research Workspace">
-          Open Workspace →
+        <button class="btn btn-primary btn-sm" id="openWorkspaceBtn" onclick="openWorkspace('mode-blank')" aria-label="Open Document Editor">
+          Open Editor →
         </button>
       </div>
     </div>
@@ -77,56 +77,59 @@
       <!-- Left: Text Content -->
       <div class="hero-content">
 
-        <div class="hero-badge" role="status" aria-label="Powered by AI Engine">
+        <div class="hero-badge" role="status" aria-label="Document-First Academic Workspace">
           <div class="hero-badge-dot" aria-hidden="true"></div>
-          Powered by ResearchAI Core Engine
+          Document-First Academic Editor &amp; Source Structurer
         </div>
 
         <h1 class="hero-title">
-          Build Better<br>
+          Write &amp; Organize<br>
           <span class="accent">Research</span><br>
           <span class="hero-typing-line">
-            <span id="typingText">with Intelligent AI</span>
+            <span id="typingText">Without Fabrication</span>
             <span class="typing-cursor" aria-hidden="true"></span>
           </span>
         </h1>
 
         <p class="hero-subtitle">
-          Transform scattered notes, PDFs, and DOCX files into
-          publication-ready academic papers with intelligent semantic
-          editing, citation management, and AI-driven restructuring.
+          A Google Docs-inspired academic editor with deterministic templates and
+          source-preserving structuring. Write from scratch, organize scattered
+          notes into template sections verbatim, or import existing papers.
         </p>
 
         <!-- Stats row -->
-        <div class="hero-stats" aria-label="Platform statistics">
+        <div class="hero-stats" aria-label="Platform capabilities">
           <div>
-            <div class="hero-stat-value">22+</div>
-            <div class="hero-stat-label">Research Sections</div>
+            <div class="hero-stat-value">3</div>
+            <div class="hero-stat-label">Workspace Modes</div>
+          </div>
+          <div class="hero-stat-divider" aria-hidden="true"></div>
+          <div>
+            <div class="hero-stat-value">10</div>
+            <div class="hero-stat-label">Academic Templates</div>
+          </div>
+          <div class="hero-stat-divider" aria-hidden="true"></div>
+          <div>
+            <div class="hero-stat-value">100%</div>
+            <div class="hero-stat-label">Source Fidelity</div>
           </div>
           <div class="hero-stat-divider" aria-hidden="true"></div>
           <div>
             <div class="hero-stat-value">6</div>
-            <div class="hero-stat-label">Journal Formats</div>
-          </div>
-          <div class="hero-stat-divider" aria-hidden="true"></div>
-          <div>
-            <div class="hero-stat-value">100pt</div>
-            <div class="hero-stat-label">Quality Score</div>
-          </div>
-          <div class="hero-stat-divider" aria-hidden="true"></div>
-          <div>
-            <div class="hero-stat-value">7+</div>
             <div class="hero-stat-label">Export Formats</div>
           </div>
         </div>
 
-        <!-- Action Buttons -->
+        <!-- Action Buttons (Three Main Modes) -->
         <div class="hero-actions">
-          <button class="btn btn-primary btn-xl btn-ripple" onclick="openWorkspace()" id="newProjectBtn" aria-label="Create new research project">
-            ✨ New Research Project
+          <button class="btn btn-primary btn-xl btn-ripple" onclick="openWorkspace('mode-blank')" id="newProjectBtn" aria-label="Create a blank document">
+            📝 Blank Document
           </button>
-          <button class="btn btn-secondary btn-xl" onclick="scrollToSection('upload-section')" aria-label="Upload research files">
-            📁 Upload Files
+          <button class="btn btn-secondary btn-xl" onclick="openWorkspace('mode-structure')" id="structureModeBtn" aria-label="Structure research content">
+            🧩 Structure Research
+          </button>
+          <button class="btn btn-secondary btn-xl" onclick="openWorkspace('mode-import')" id="importModeBtn" aria-label="Edit existing document">
+            📂 Edit Existing Doc
           </button>
         </div>
 
@@ -356,9 +359,49 @@
     </section>
 
     <!-- ════════════════════════════════════════════════════
+         THREE WORKSPACE MODES
+    ═══════════════════════════════════════════════════════ -->
+    <section class="section reveal" id="modes" aria-labelledby="modesTitle">
+      <div class="section-label" aria-hidden="true">🧭 Entry Modes</div>
+      <h2 class="section-title" id="modesTitle">Choose how you want to start</h2>
+      <p class="section-subtitle">
+        Full word-processor editing and export work independently of AI. Use AI structuring strictly to classify your existing notes into template sections.
+      </p>
+
+      <div class="modes-grid">
+        <div class="mode-card" onclick="openWorkspace('mode-blank')" role="button" tabindex="0"
+             onkeydown="if(event.key==='Enter')openWorkspace('mode-blank')" aria-label="Start a blank document">
+          <div class="mode-badge">Mode A · Offline Ready</div>
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">📝</span></div>
+          <div class="feature-title">Blank Document</div>
+          <div class="feature-desc">Open a clean A4/Letter academic editor immediately. Format headings, fonts, tables, equations, columns, and export to DOCX or PDF with zero AI dependency.</div>
+          <span class="mode-cta">Start Blank Document →</span>
+        </div>
+
+        <div class="mode-card" onclick="openWorkspace('mode-structure')" role="button" tabindex="0"
+             onkeydown="if(event.key==='Enter')openWorkspace('mode-structure')" aria-label="Structure research content">
+          <div class="mode-badge">Mode B · Source-Preserving</div>
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">🧩</span></div>
+          <div class="feature-title">Structure Research Content</div>
+          <div class="feature-desc">Upload PDF, DOCX, TXT, or pasted notes, choose a deterministic academic template, and map original source blocks into sections with full provenance and zero fabrication.</div>
+          <span class="mode-cta">Structure Notes →</span>
+        </div>
+
+        <div class="mode-card" onclick="openWorkspace('mode-import')" role="button" tabindex="0"
+             onkeydown="if(event.key==='Enter')openWorkspace('mode-import')" aria-label="Edit existing document">
+          <div class="mode-badge">Mode C · Format-Preserving</div>
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">📂</span></div>
+          <div class="feature-title">Edit Existing Document</div>
+          <div class="feature-desc">Import an existing DOCX, PDF, Markdown, or HTML paper preserving supported headings, lists, tables, and images—never auto-rewriting your original text.</div>
+          <span class="mode-cta">Import &amp; Edit →</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ════════════════════════════════════════════════════
          UPLOAD BANNER
     ═══════════════════════════════════════════════════════ -->
-    <div class="upload-banner reveal" id="upload-section" role="region" aria-label="Quick upload">
+    <div class="upload-banner reveal" id="upload-section" role="region" aria-label="Quick entry">
       <!-- Floating icons -->
       <div class="upload-float-icons" aria-hidden="true">
         <span class="upload-icon-3d">📄</span>
@@ -367,18 +410,18 @@
       </div>
 
       <div>
-        <h2 class="upload-banner-title">Start with your research files</h2>
+        <h2 class="upload-banner-title">Organize scattered notes without rewriting facts</h2>
         <p class="upload-banner-sub">
-          Upload PDFs, Word documents, text files, or paste your notes.<br>
-          AI will understand, restructure, and enhance them instantly.
+          Upload multiple PDFs, DOCX, or TXT notes, or paste text directly.<br>
+          Every structured paragraph stays traceable to its exact source file and page.
         </p>
       </div>
       <div class="upload-banner-actions">
-        <button class="btn btn-white btn-lg" onclick="openWorkspace('upload')" aria-label="Upload files">
-          📁 Upload Files
+        <button class="btn btn-white btn-lg" onclick="openWorkspace('mode-structure')" aria-label="Structure research notes">
+          🧩 Structure Notes
         </button>
-        <button class="btn btn-white-outline btn-lg" onclick="openWorkspace('paste')" aria-label="Paste notes">
-          ✏️ Paste Notes
+        <button class="btn btn-white-outline btn-lg" onclick="openWorkspace('mode-import')" aria-label="Import existing document">
+          📂 Import Paper
         </button>
       </div>
     </div>
@@ -411,73 +454,13 @@
     ═══════════════════════════════════════════════════════ -->
     <section class="section reveal" id="templates" aria-labelledby="templatesTitle">
       <div class="section-label">📋 Templates</div>
-      <h2 class="section-title" id="templatesTitle">Start from a template</h2>
+      <h2 class="section-title" id="templatesTitle">Deterministic academic templates</h2>
       <p class="section-subtitle">
-        Choose from professionally crafted templates for every academic format and publication type.
+        10 reusable academic templates defining section ordering, margins, typography, column layout, headers/footers, and citation rules.
       </p>
 
       <div class="templates-grid" id="templatesGrid">
-
-        <div class="template-card" onclick="openWorkspace('template-ieee-paper')" role="button" tabindex="0"
-             onkeydown="if(event.key==='Enter')openWorkspace('template-ieee-paper')" aria-label="IEEE Conference Paper template">
-          <div class="template-icon" aria-hidden="true">📄</div>
-          <div class="template-info">
-            <div class="template-name">IEEE Conference Paper</div>
-            <div class="template-desc">Standard IEEE Transactions format with numbered sections</div>
-            <span class="template-fmt">IEEE</span>
-          </div>
-        </div>
-
-        <div class="template-card" onclick="openWorkspace('template-apa-research')" role="button" tabindex="0"
-             onkeydown="if(event.key==='Enter')openWorkspace('template-apa-research')" aria-label="APA Research Paper template">
-          <div class="template-icon" aria-hidden="true">📋</div>
-          <div class="template-info">
-            <div class="template-name">APA Research Paper</div>
-            <div class="template-desc">APA 7th edition for social sciences and psychology</div>
-            <span class="template-fmt">APA</span>
-          </div>
-        </div>
-
-        <div class="template-card" onclick="openWorkspace('template-nature-article')" role="button" tabindex="0"
-             onkeydown="if(event.key==='Enter')openWorkspace('template-nature-article')" aria-label="Nature Journal Article template">
-          <div class="template-icon" aria-hidden="true">🌿</div>
-          <div class="template-info">
-            <div class="template-name">Nature Journal Article</div>
-            <div class="template-desc">Concise, high-impact format for Nature family journals</div>
-            <span class="template-fmt">NATURE</span>
-          </div>
-        </div>
-
-        <div class="template-card" onclick="openWorkspace('template-phd-thesis')" role="button" tabindex="0"
-             onkeydown="if(event.key==='Enter')openWorkspace('template-phd-thesis')" aria-label="PhD Thesis template">
-          <div class="template-icon" aria-hidden="true">🎓</div>
-          <div class="template-info">
-            <div class="template-name">PhD Thesis / Dissertation</div>
-            <div class="template-desc">Comprehensive thesis structure for doctoral research</div>
-            <span class="template-fmt">THESIS</span>
-          </div>
-        </div>
-
-        <div class="template-card" onclick="openWorkspace('template-systematic-review')" role="button" tabindex="0"
-             onkeydown="if(event.key==='Enter')openWorkspace('template-systematic-review')" aria-label="Systematic Review template">
-          <div class="template-icon" aria-hidden="true">🔍</div>
-          <div class="template-info">
-            <div class="template-name">Systematic Literature Review</div>
-            <div class="template-desc">PRISMA-compliant systematic review structure</div>
-            <span class="template-fmt">REVIEW</span>
-          </div>
-        </div>
-
-        <div class="template-card" onclick="openWorkspace('template-acm-paper')" role="button" tabindex="0"
-             onkeydown="if(event.key==='Enter')openWorkspace('template-acm-paper')" aria-label="ACM Paper template">
-          <div class="template-icon" aria-hidden="true">💻</div>
-          <div class="template-info">
-            <div class="template-name">ACM Conference Paper</div>
-            <div class="template-desc">ACM SIG format for computing conferences</div>
-            <span class="template-fmt">ACM</span>
-          </div>
-        </div>
-
+        <!-- Populated dynamically from /api/templates with static fallback -->
       </div>
     </section>
 
@@ -532,11 +515,10 @@
 
     // ── Typing animation ───────────────────────────────────
     const typingPhrases = [
-      'with Intelligent AI',
-      'for PhD Scholars',
-      'for Publications',
-      'for Researchers',
-      'for Professors',
+      'Without Fabrication',
+      'With Full Traceability',
+      'Into Academic Templates',
+      'Ready for DOCX & PDF',
     ];
     let phraseIdx = 0, charIdx = 0, deleting = false;
     const typingEl = document.getElementById('typingText');
@@ -570,8 +552,45 @@
 
     // ── Open workspace (no artificial delay) ──────────────
     function openWorkspace(param = '') {
-      const url = '/workspace' + (param ? '?start=' + encodeURIComponent(param) : '');
-      window.location.href = url;
+      let query = '';
+      if (param === 'mode-blank') query = '?mode=blank';
+      else if (param === 'mode-structure') query = '?mode=structure';
+      else if (param === 'mode-import') query = '?mode=import';
+      else if (param.startsWith('template-')) query = '?mode=blank&template=' + encodeURIComponent(param.replace('template-', ''));
+      else if (param) query = '?start=' + encodeURIComponent(param);
+      window.location.href = '/workspace' + query;
+    }
+
+    async function loadTemplatesGrid() {
+      const grid = document.getElementById('templatesGrid');
+      if (!grid) return;
+      try {
+        const r = await fetch('/api/templates');
+        const data = await r.json();
+        const templates = data.templates || [];
+        if (!templates.length) return;
+        grid.innerHTML = '';
+        templates.forEach(t => {
+          const card = document.createElement('div');
+          card.className = 'template-card';
+          card.setAttribute('role', 'button');
+          card.setAttribute('tabindex', '0');
+          card.setAttribute('aria-label', `${t.name} template`);
+          card.innerHTML = `
+            <div class="template-icon" aria-hidden="true">${escapeHtml(t.icon || '📄')}</div>
+            <div class="template-info">
+              <div class="template-name">${escapeHtml(t.name)}</div>
+              <div class="template-desc">${escapeHtml(t.description)}</div>
+              <span class="template-fmt">${escapeHtml(t.short_name || t.id.toUpperCase())} · ${t.layout?.columns || 1}-col</span>
+            </div>`;
+          card.onclick = () => openWorkspace('template-' + t.id);
+          card.onkeydown = (e) => { if (e.key === 'Enter') card.click(); };
+          grid.appendChild(card);
+        });
+      } catch {
+        // Offline fallback: basic blank card
+        grid.innerHTML = `<div class="template-card" onclick="openWorkspace('mode-blank')" role="button" tabindex="0"><div class="template-icon">📝</div><div class="template-info"><div class="template-name">Blank Document</div><div class="template-desc">Open a clean editor offline.</div><span class="template-fmt">BLANK</span></div></div>`;
+      }
     }
 
     // ── Load recent projects from localStorage ─────────────
@@ -663,6 +682,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       loadRecentProjects();
+      loadTemplatesGrid();
 
       const overlay = document.getElementById('videoIntroOverlay');
       const introVideo = document.getElementById('introVideo');

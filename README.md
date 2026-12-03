@@ -1,28 +1,58 @@
-# 🔬 ResearchAI – Research Notebook Structurer
+# ResearchAI – Document-First Research Workspace
 
-Transform raw research notes, PDFs, and DOCX manuscripts into structured, publication-ready academic papers using Flask and the Google Gemini API.
+A Google Docs-inspired academic document editor paired with a deterministic academic template library and a source-preserving research structuring engine built on Flask, Vanilla JavaScript, and the Google Gemini API.
 
----
-
-## ✨ Features
-
-- **Multi-File Ingestion:** Upload multiple `.pdf`, `.docx`, `.txt`, `.md`, `.rtf`, or `.csv` files with preserved source boundaries (`=== SOURCE i: filename ===`). Legacy binary `.doc` files are rejected with clear conversion guidance.
-- **Bounded Expiring Sessions:** Uploaded document text is stored in a thread-safe, token-isolated, TTL-expiring in-memory `BoundedSessionStore` (never unbounded memory).
-- **Semantic Structure Analysis:** Classifies 22+ research sections, detects gaps, and populates the interactive Research Structure Tree.
-- **Grounded AI Paper & Section Generation:** Streams full papers or missing sections (SSE) strictly grounded in provided notes, inserting `[MISSING: ...]` placeholders instead of fabricating citations or experimental data.
-- **Rich-Text Research Editor:** Supports headings, lists, tables, equations, embedded images, code blocks, safe DOM text-node Find & Replace, undo/redo, local version snapshots, autosave recovery, and unsaved-changes warnings.
-- **100-Point Peer-Review Quality Score:** Structured JSON evaluation across 9 academic dimensions with schema validation.
-- **Multi-Format Export:** Genuine `.docx` (`python-docx`), A4 `.pdf` (`PyMuPDF` with `jsPDF` fallback), DOM-parsed `.md` and `.tex` (LaTeX), `.html`, and `.txt` honoring Table of Contents, References, Page Numbers, and Header/Footer options.
+ResearchAI is **not** an automated paper generator: manual editing works cleanly offline, imported documents are never rewritten automatically, and research structuring classifies your original source paragraphs verbatim with full file/page traceability.
 
 ---
 
-## 📁 Project Structure
+## Primary Workspace Modes
 
-```
+1. **Mode A · Blank Document (`/workspace?mode=blank`)**
+   - Opens a clean, offline-capable document editor with no AI dependency.
+   - Includes `File`, `Edit`, `View`, `Insert`, `Format`, `Tools`, `Research`, and `Help` menus, rich-text toolbar (font family, font size, bold/italic/underline/strike, colors, alignment, line spacing, lists, indentation, hyperlinks, tables, images, equations, code blocks, page breaks, zoom), page setup controls (A4/Letter, margins, 1/2 columns, headers/footers), safe DOM Find & Replace, undo/redo, and local version snapshots.
+
+2. **Mode B · Structure Research Content (`/workspace?mode=structure`)**
+   - Upload multiple `.pdf`, `.docx`, `.txt`, `.md`, `.rtf`, `.csv`, or `.html` files (`POST /api/upload-multi`) or paste raw notes directly. Legacy binary `.doc` files are rejected with clear guidance.
+   - `structuring_engine.py` splits source text into uniquely identified blocks (`B1`, `B2`, ...) preserving filename and page number.
+   - `POST /api/structure-research` sends source blocks in bounded batches (`MAX_BATCH_BLOCKS=50`, `MAX_BATCH_CHARS=24000`) to Gemini JSON classification to map block IDs to template section IDs without generating replacement paragraphs.
+   - The backend validates returned IDs, detects duplicate assignments and unassigned blocks, explicitly marks absent sections as `[MISSING: ...]`, and assembles verbatim source paragraphs with click-to-inspect source traceability (`#traceBar`).
+   - Users can reassign blocks across sections and reassemble deterministically (`POST /api/assemble-document`) without any AI call.
+
+3. **Mode C · Edit Existing Document (`/workspace?mode=import`)**
+   - Imports `.docx`, `.pdf`, `.md`, `.html`, `.rtf`, or `.txt` manuscripts (`POST /api/import-document`) directly into the editor without rewriting text.
+   - Preserves supported headings, inline formatting, lists, tables, and raster images, while displaying explicit warnings for unsupported formatting (Word OMML equations, charts/textboxes, PDF multi-column/vector flattening).
+
+---
+
+## Deterministic Academic Template Library
+
+Defined in `templates_library.py` separately from AI prompts:
+
+- `ieee` — IEEE-Style Research Paper (Letter, 2-column, Georgia / Times New Roman)
+- `apa` — APA-Style Academic Paper (Letter, 1-column, double-spaced)
+- `acm` — ACM-Style Research Paper (Letter, 2-column)
+- `general` — General Research Paper (A4, 1-column)
+- `literature_review` — Literature Review
+- `technical_report` — Technical Report
+- `university_report` — University Project Report
+- `thesis` — Thesis and Dissertation
+- `case_study` — Case Study
+- `custom_blank` — Custom Blank Document
+
+> Templates model representative academic layout conventions (page size, margins, typography, columns, section ordering, and citation rules); always verify final publisher-specific class/style files before journal submission.
+
+---
+
+## Project Structure
+
+```text
 Research-Notebook-Structurer/
-├── index.html                  # Landing page
-├── workspace.html              # Full research editor workspace
-├── server.py                   # Flask API backend + Gemini + DOCX/PDF export
+├── index.html                  # Landing page with 3 workspace modes & 10 templates
+├── workspace.html              # Google Docs-style document editor workspace
+├── server.py                   # Flask backend, upload/import, structuring & export APIs
+├── templates_library.py        # 10 deterministic academic template definitions
+├── structuring_engine.py       # Source block extraction, batched classification & assembly
 ├── wsgi.py                     # Production WSGI entry point
 ├── requirements.txt            # Python dependencies
 ├── .env.example                # Environment configuration template
@@ -31,23 +61,23 @@ Research-Notebook-Structurer/
 │   ├── css/
 │   │   ├── styles.css          # Shared design tokens, modals, toasts, tree, chat
 │   │   ├── home.css            # Landing page styles
-│   │   └── workspace.css       # Workspace grid, editor canvas, mobile drawers
+│   │   └── workspace.css       # Workspace chrome, menubar, page canvas, drawers
 │   └── js/
-│       ├── app.js              # Core workspace controller & navigation
-│       ├── editor.js           # Rich editor, HTML sanitizer, DOM find/replace
-│       ├── upload.js           # Multi-file upload handler
-│       ├── document-tree.js    # Research structure tree renderer
-│       ├── ai-assistant.js     # SSE streaming & Gemini API client
-│       ├── export.js           # DOCX, PDF, Markdown, LaTeX, HTML, TXT export
-│       └── versions.js         # Version snapshots & autosave recovery
+│       ├── app.js              # Core workspace controller, modes, templates & mapping UI
+│       ├── editor.js           # Rich editor, HTML sanitizer, clean export DOM, find/replace
+│       ├── upload.js           # Multi-file upload handler with source block previews
+│       ├── document-tree.js    # Template section & completion tree renderer
+│       ├── ai-assistant.js     # Structuring, reassembly, opt-in review & chat client
+│       ├── export.js           # DOCX, PDF, Markdown, LaTeX, HTML & TXT clean exports
+│       └── versions.js         # Version snapshots & local autosave recovery
 └── tests/
-    ├── test_backend.py         # Backend API, security, upload, export tests
-    └── test_frontend.mjs       # Frontend editor, sanitizer, export tests
+    ├── test_backend.py         # Backend API, security, structuring, import & export tests
+    └── test_frontend.mjs       # Frontend editor, sanitizer, layout & export tests
 ```
 
 ---
 
-## 🚀 Local Development Setup
+## Local Development Setup
 
 ### 1. Install Dependencies
 
@@ -64,7 +94,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `.env` and set a valid `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/).
+Edit `.env` and set a valid `GEMINI_API_KEY` from Google AI Studio if you plan to use Mode B AI classification or the optional review assistant. Mode A manual editing, Mode C import, deterministic mapping reassembly, and exports work without an API key.
 
 ### 3. Run Locally
 
@@ -76,7 +106,7 @@ By default, `server.py` binds to `127.0.0.1:5050` with `FLASK_DEBUG=false`. Open
 
 ---
 
-## 🏭 Production WSGI Deployment
+## Production WSGI Deployment
 
 Do **not** run Flask's built-in development server in production. Use `wsgi.py` with a production WSGI server:
 
@@ -90,39 +120,41 @@ gunicorn -w 1 --threads 8 -b 0.0.0.0:5050 --timeout 180 wsgi:application
 waitress-serve --host=127.0.0.1 --port=5050 --threads=8 wsgi:application
 ```
 
-### Hosting Requirements & Limitations
-- **Single-worker process recommended (`-w 1 --threads 8`):** Upload sessions are kept in `BoundedSessionStore` in process memory (`MAX_SESSIONS=100`, `SESSION_TTL_SECONDS=3600`). Running multiple worker processes without an external store (e.g., Redis) causes cross-worker session misses.
-- **Reverse proxy:** Place behind Nginx/Caddy with TLS (`HTTPS`), set `TRUST_PROXY=true` if behind a proxy, and set `CORS_ORIGINS` to your exact public origin(s).
-- **Model context budget:** Inputs up to `MAX_PROMPT_INPUT_CHARS` (default `120000`) are sent in full; larger inputs are proportionally excerpted across source files and explicitly flagged via `context_meta.truncated`.
-- **Export limitations:**
-  - `.tex` export outputs standalone LaTeX source with comments for embedded data-URI images (`% \includegraphics{...}`) since `.tex` is a single text file.
-  - `.docx` inline equations render as monospace text runs rather than native Office MathML (OMML).
-  - Client-side `jsPDF` fallback (only used if `/api/export/pdf` fails) uses standard PDF Helvetica fonts.
+### Architecture & Format Limitations
+
+- **Single-worker process recommended (`-w 1 --threads 8`):** Uploaded source sessions live in `BoundedSessionStore` in process memory (`MAX_SESSIONS=100`, `SESSION_TTL_SECONDS=3600`). Multi-worker hosting without a shared store causes session misses.
+- **Browser editor pagination vs. export pagination:** The in-browser `contenteditable` editor renders a continuous paper-framed canvas with CSS column layout (`column-count`) and manual `.page-break` dividers; true physical pagination occurs during `.docx` (`python-docx`) and `.pdf` (`PyMuPDF`) export.
+- **Model context budget:** Structuring (`POST /api/structure-research`) batches source blocks so large multi-file sets are classified across batches without silent truncation. Analysis/review endpoints respect `MAX_PROMPT_INPUT_CHARS` (default `120000`) and flag truncation via `context_meta.truncated`.
+- **Export & Import notes:**
+  - All exports call `EDITOR.getCleanHTML()` on the frontend and strip internal UI/traceability markers (`data-block-id`, `find-highlight`, `.page-break-label`, buttons) on the backend.
+  - `.tex` export emits standalone LaTeX source with commented placeholders for data-URI images (`% \includegraphics{...}`).
+  - `.docx` inline equations export as monospace text runs rather than native Office MathML (OMML).
 
 ---
 
-## 🔌 API Endpoints
+## API Endpoints
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/` | Landing page |
-| `GET` | `/workspace` | Research workspace editor |
+| `GET` | `/workspace` | Document-first research workspace |
 | `GET` | `/api/health` | Verifies Gemini API key & model availability |
-| `POST` | `/api/upload-multi` | Extracts & merges text from multiple uploaded files |
+| `GET` | `/api/templates` | Lists all 10 deterministic academic templates |
+| `POST` | `/api/upload-multi` | Extracts text & source blocks from uploaded files |
 | `GET` | `/api/session/<session_id>` | Token-authenticated session retrieval |
+| `POST` | `/api/structure-research` | Classifies source blocks into template sections verbatim |
+| `POST` | `/api/assemble-document` | Deterministic backend assembly from edited mappings (zero AI) |
+| `POST` | `/api/import-document` | Mode C format-preserving import with warnings |
 | `POST` | `/api/analyze` | Structured JSON document analysis |
-| `POST` | `/api/generate` | Streams grounded academic paper (SSE) |
-| `POST` | `/api/rewrite` | Streams section rewrite/citation/gap action (SSE) |
-| `POST` | `/api/chat` | Streams research assistant response (SSE) |
+| `POST` | `/api/rewrite` | Streams opt-in section preview / citation conversion (SSE) |
+| `POST` | `/api/chat` | Streams secondary Q&A assistant response (SSE) |
 | `POST` | `/api/quality-score` | Structured 100-point peer-review JSON score |
-| `POST` | `/api/generate-section` | Streams a missing section (SSE) |
-| `GET` | `/api/templates` | Lists available journal templates |
-| `POST` | `/api/export/docx` | Generates genuine OOXML `.docx` document |
-| `POST` | `/api/export/pdf` | Generates A4 `.pdf` document |
+| `POST` | `/api/export/docx` | Generates genuine OOXML `.docx` with template layout |
+| `POST` | `/api/export/pdf` | Generates paginated `.pdf` with template layout |
 
 ---
 
-## 🧪 Running Tests
+## Running Tests
 
 ```bash
 python -m unittest discover -s tests -v

@@ -132,7 +132,9 @@ function createMiniDom() {
       super(Node.ELEMENT_NODE, tagName.toUpperCase());
       this.tagName = tagName.toUpperCase();
       this._attrs = new Map();
-      this.style = {};
+      this.style = {
+        setProperty(k, v) { this[k] = v; }
+      };
       this.value = '';
       this.checked = true;
       this._listeners = new Map();
@@ -193,7 +195,9 @@ function createMiniDom() {
         for (const c of n.childNodes) {
           if (c.nodeType === 1) {
             for (const s of sels) {
-              if (s.startsWith('.')) {
+              if (s === '*') {
+                out.push(c); break;
+              } else if (s.startsWith('.')) {
                 if (c.classList.contains(s.slice(1))) { out.push(c); break; }
               } else if (s === 'mark.find-highlight') {
                 if (c.tagName === 'MARK' && c.classList.contains('find-highlight')) { out.push(c); break; }
@@ -376,6 +380,13 @@ function loadFrontendEnv() {
   dom.registerEl('docName', 'div').textContent = 'Quantum Paper';
   dom.registerEl('formatSelect', 'select').value = 'ieee';
   dom.registerEl('wordCount', 'span');
+  dom.registerEl('charCount', 'span');
+  dom.registerEl('page1', 'div');
+  dom.registerEl('pageZoomWrap', 'div');
+  dom.registerEl('fontFamilySelect', 'select');
+  dom.registerEl('fontSizeSelect', 'select');
+  dom.registerEl('lineSpacingSelect', 'select');
+  dom.registerEl('zoomSelect', 'select');
   dom.registerEl('docOutline', 'div');
   dom.registerEl('findBar', 'div');
   dom.registerEl('findInput', 'input');
@@ -586,7 +597,18 @@ test('HTML, CSS & JS static integration checks (navigation, video, mobile drawer
   assert.match(wsHtml, /mobileRightBtn/);
   assert.match(wsCss, /\.ws-left\.mobile-open/);
   assert.match(wsCss, /\.ws-right\.mobile-open/);
-  // Start parameters and dirty protection in app.js
+  // Mode A/B/C params, Google Docs menu bar, collapsible sidebars, and dirty protection
+  assert.match(indexHtml, /mode-blank/);
+  assert.match(indexHtml, /mode-structure/);
+  assert.match(indexHtml, /mode-import/);
+  assert.match(wsHtml, /id="wsMenubar"/);
+  assert.match(wsHtml, /id="toggleLeftSidebarBtn"/);
+  assert.match(wsHtml, /id="toggleRightSidebarBtn"/);
+  assert.match(wsCss, /\.workspace-shell\.left-collapsed/);
+  assert.match(wsCss, /\.workspace-shell\.right-collapsed/);
+  assert.match(appJs, /mode === 'blank'/);
+  assert.match(appJs, /mode === 'structure'/);
+  assert.match(appJs, /mode === 'import'/);
   assert.match(appJs, /start === 'paste'/);
   assert.match(appJs, /start === 'upload'/);
   assert.match(appJs, /start\.startsWith\('project-'\)/);
@@ -594,4 +616,46 @@ test('HTML, CSS & JS static integration checks (navigation, video, mobile drawer
   // Toast classes in styles.css
   assert.match(stylesCss, /#toast\.toast-success/);
   assert.match(stylesCss, /#toast\.toast-error/);
+});
+
+test('EDITOR formatting controls, zoom, page break, and getCleanHTML export sanitization', () => {
+  const { sandbox, dom, downloads } = loadFrontendEnv();
+  sandbox.EDITOR.init();
+  sandbox.EDITOR.setRawHTML(
+    '<h2>1. Results</h2>' +
+    '<p class="structured-block" data-block-id="src1_p1_b1" data-source-file="lab.txt">Growth was <mark class="find-highlight">4.2</mark> mm.</p>' +
+    '<div class="page-break"><span class="page-break-label">Page Break</span></div>' +
+    '<p>Second page line.</p>'
+  );
+
+  // Word + char count (excludes visual page-break UI label)
+  assert.equal(dom.elementsById.get('wordCount').textContent, '9');
+
+  // Zoom & layout config
+  sandbox.EDITOR.setZoom(1.25);
+  assert.equal(dom.elementsById.get('zoomSelect').value, '1.25');
+  assert.equal(dom.elementsById.get('pageZoomWrap').style['--doc-zoom'], '1.25');
+
+  sandbox.EDITOR.applyLayoutConfig({
+    page: { width_mm: 215.9, height_mm: 279.4, margins_mm: { top: 20, right: 20, bottom: 20, left: 20 } },
+    typography: { font_family: 'Times New Roman, serif', body_size_pt: 12, line_spacing: 2 },
+    layout: { columns: 2, paragraph_spacing_pt: 8 }
+  });
+  const page1 = dom.elementsById.get('page1');
+  assert.equal(page1.style['--doc-font'], 'Times New Roman, serif');
+  assert.equal(page1.style['--doc-size'], '12pt');
+  assert.equal(dom.elementsById.get('fontSizeSelect').value, '12pt');
+
+  // Clean HTML strips UI markers and keeps semantic HTML
+  const cleanHtml = sandbox.EDITOR.getCleanHTML();
+  assert.doesNotMatch(cleanHtml, /page-break-label/);
+  assert.doesNotMatch(cleanHtml, /find-highlight/);
+  assert.doesNotMatch(cleanHtml, /data-block-id/);
+  assert.match(cleanHtml, /Growth was 4\.2 mm\./);
+
+  // Clean Markdown export drops "Page Break" UI label
+  sandbox.EXPORT.toMarkdown();
+  const md = downloads.pop().content;
+  assert.doesNotMatch(md, /Page Break/);
+  assert.match(md, /Growth was 4\.2 mm\./);
 });

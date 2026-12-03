@@ -16,6 +16,9 @@ from werkzeug.utils import secure_filename
 import requests as req_lib
 import urllib3.util.connection as urllib3_cn
 
+from templates_library import list_templates, get_template
+from structuring_engine import extract_source_blocks, classify_source_blocks, assemble_structured_document
+
 # ── Load .env ────────────────────────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ENV_PATH = os.path.join(BASE_DIR, ".env")
@@ -83,7 +86,7 @@ if GEMINI_FORCE_IPV4:
 
 HTTP_SESSION = req_lib.Session()
 
-ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "md", "rtf", "csv"}
+ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "md", "rtf", "csv", "html", "htm"}
 
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
 
@@ -282,6 +285,7 @@ def extract_text_from_file(f) -> dict:
 
     text = ""
     pages = 1
+    pages_list: list[dict] = []
 
     if ext == "pdf":
         if not PDF_OK:
@@ -289,7 +293,12 @@ def extract_text_from_file(f) -> dict:
         try:
             doc = fitz.open(stream=content_bytes, filetype="pdf")
             pages = len(doc)
-            extracted_pages = [page.get_text() for page in doc]
+            extracted_pages = []
+            for p_idx, page in enumerate(doc, start=1):
+                p_txt = page.get_text()
+                extracted_pages.append(p_txt)
+                if p_txt.strip():
+                    pages_list.append({"page": p_idx, "text": p_txt})
             text = "\n\n".join(extracted_pages)
         except Exception:
             raise UploadValidationError(f"Could not parse PDF '{filename}'. The file may be corrupted or encrypted.", status_code=400)
@@ -306,6 +315,7 @@ def extract_text_from_file(f) -> dict:
                         paragraphs.append(" | ".join(row_vals))
             text = "\n\n".join(paragraphs)
             pages = max(1, len(paragraphs) // 10)
+            pages_list = [{"page": 1, "text": text}] if text.strip() else []
         except Exception:
             raise UploadValidationError(f"Could not parse DOCX '{filename}'. The file may be corrupted.", status_code=400)
     else:
@@ -317,7 +327,13 @@ def extract_text_from_file(f) -> dict:
                 continue
         if not text and content_bytes:
             text = content_bytes.decode("utf-8", errors="ignore")
+        if ext in ("html", "htm"):
+            p = _SimpleHTMLTreeParser()
+            p.feed(text)
+            p.close()
+            text = _node_plain_text(p.root)
         pages = max(1, len(text.splitlines()) // 40)
+        pages_list = [{"page": 1, "text": text}] if text.strip() else []
 
     if not text.strip():
         raise UploadValidationError(f"No readable text could be extracted from '{filename}'.", status_code=400)
@@ -329,6 +345,7 @@ def extract_text_from_file(f) -> dict:
         "text": text,
         "type": ext,
         "pages": pages,
+        "pages_list": pages_list,
         "word_count": word_count
     }
 
@@ -829,6 +846,7 @@ def upload_multi():
         return jsonify({"error": f"Too many files. Maximum allowed per upload is {MAX_UPLOAD_FILES}."}), 400
 
     results = []
+    sources_for_blocks = []
     merged_text = []
     total_words = 0
 
@@ -844,6 +862,11 @@ def upload_multi():
                 "word_count": result["word_count"],
                 "char_count": len(result["text"]),
                 "status": "ok"
+            })
+            sources_for_blocks.append({
+                "filename": result["filename"],
+                "pages_list": result.get("pages_list", []),
+                "text": result["text"],
             })
             merged_text.append(
                 f"=== SOURCE {idx}: {result['filename']} (type={result['type']}, pages={result['pages']}, words={result['word_count']}) ===\n"
@@ -878,9 +901,13 @@ def upload_multi():
         full_text = full_text[:MAX_SESSION_CHARS]
         session_truncated = True
 
+    source_blocks = extract_source_blocks(sources=sources_for_blocks)
+
     session_id, session_token = SESSIONS.create({
         "text": full_text,
         "files": results,
+        "sources": sources_for_blocks,
+        "blocks": source_blocks,
         "total_words": total_words,
         "original_chars": original_chars,
         "truncated": session_truncated,
@@ -890,6 +917,7 @@ def upload_multi():
         "session_id": session_id,
         "session_token": session_token,
         "files": results,
+        "blocks": source_blocks,
         "total_words": total_words,
         "total_chars": len(full_text),
         "original_chars": original_chars,
@@ -909,7 +937,7 @@ def upload_multi():
 
 @app.route("/api/session/<session_id>", methods=["GET"])
 def get_session(session_id):
-    """Retrieve stored merged document text for an authenticated session."""
+    """Retrieve stored merged document text and source blocks for an authenticated session."""
     token = request.headers.get("X-Session-Token") or request.cookies.get("researchai_session_token")
     session, err = SESSIONS.get(session_id, token)
     if err:
@@ -918,6 +946,7 @@ def get_session(session_id):
     return jsonify({
         "session_id": session_id,
         "files": session.get("files", []),
+        "blocks": session.get("blocks", []),
         "total_words": session.get("total_words", 0),
         "total_chars": len(session.get("text", "")),
         "truncated": session.get("truncated", False),
@@ -1010,60 +1039,370 @@ Return ONLY valid JSON. No markdown, no explanation."""
         return jsonify({"error": "Document analysis failed"}), 500
 
 
-@app.route("/api/generate", methods=["POST"])
-def generate():
-    """Stream an AI-generated research paper grounded strictly in provided sources."""
+@app.route("/api/structure-research", methods=["POST"])
+def structure_research():
+    """
+    Source-preserving research structuring engine:
+    1. Extracts or reuses identifiable source blocks (filename, page, verbatim text).
+    2. Classifies block IDs into selected deterministic template sections via batched Gemini JSON.
+    3. Validates all returned IDs and assembles the document strictly from original content.
+    """
     body = request.get_json(force=True) or {}
-    text, _, err_resp = resolve_session_text(body, ("text",))
-    if err_resp:
-        return err_resp
-    fmt = body.get("format", "IEEE").upper()
-    structured = body.get("structured", {}) or {}
-    if not text and not structured:
-        return jsonify({"error": "No source notes or structured data provided"}), 400
+    template_id = str(body.get("template_id", "general")).strip()
+    template = get_template(template_id)
+    if not template:
+        return jsonify({"error": f"Unknown template '{template_id}'"}), 400
 
-    prompt_text, context_meta = prepare_prompt_text(text)
-    truncation_note = (
-        f"\nNOTE: Source material exceeded prompt limit; {context_meta['used_chars']} of {context_meta['original_chars']} chars included.\n"
-        if context_meta["truncated"]
-        else ""
-    )
+    title = str(body.get("title", "")).strip() or None
+    session_id = body.get("session_id")
+    session_data = None
+    if session_id:
+        token = (
+            request.headers.get("X-Session-Token")
+            or body.get("session_token")
+            or request.cookies.get("researchai_session_token")
+        )
+        session_data, err = SESSIONS.get(session_id, token)
+        if err:
+            status = 403 if "Unauthorized" in err else 404
+            return jsonify({"error": err}), status
 
-    format_instructions = {
-        "IEEE": "IEEE Transactions format with numbered sections",
-        "APA": "APA 7th edition format",
-        "MLA": "MLA 9th edition format",
-        "NATURE": "Nature journal format with brief, precise language",
-        "ACM": "ACM digital library format",
-        "CHICAGO": "Chicago style"
+    raw_text = str(body.get("text") or "").strip()
+    sources = body.get("sources") if isinstance(body.get("sources"), list) else None
+
+    if session_data and not raw_text and not sources:
+        blocks = session_data.get("blocks") or extract_source_blocks(
+            sources=session_data.get("sources"),
+            raw_text=session_data.get("text", ""),
+        )
+    else:
+        blocks = extract_source_blocks(sources=sources, raw_text=raw_text)
+
+    if not blocks:
+        return jsonify({"error": "No source content provided to structure."}), 400
+
+    try:
+        mapping_result = classify_source_blocks(blocks, template, call_gemini)
+        assembled = assemble_structured_document(template, blocks, mapping_result, title=title)
+        return jsonify(assembled)
+    except GeminiAPIError as e:
+        print(f"[structure-research] Gemini error ({e.status_code}): {e}")
+        return jsonify({"error": str(e)}), e.status_code
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 502
+    except Exception as e:
+        print(f"[structure-research] Unexpected error: {type(e).__name__}")
+        return jsonify({"error": "Research structuring failed"}), 500
+
+
+@app.route("/api/assemble-document", methods=["POST"])
+def assemble_document_route():
+    """
+    Deterministic backend document assembly from user-adjusted block-to-section mappings.
+    Requires no Gemini API access.
+    """
+    body = request.get_json(force=True) or {}
+    template_id = str(body.get("template_id", "general")).strip()
+    template = get_template(template_id)
+    if not template:
+        return jsonify({"error": f"Unknown template '{template_id}'"}), 400
+
+    blocks = body.get("blocks") if isinstance(body.get("blocks"), list) else []
+    assignments = body.get("assignments") if isinstance(body.get("assignments"), dict) else {}
+    title = str(body.get("title", "")).strip() or None
+
+    assigned_map: dict[str, list[str]] = {}
+    for b in blocks:
+        bid = b.get("id")
+        if bid:
+            assigned_map[bid] = []
+    for sid, bids in assignments.items():
+        if isinstance(bids, list):
+            for bid in bids:
+                if bid in assigned_map and sid not in assigned_map[bid]:
+                    assigned_map[bid].append(sid)
+
+    unassigned_ids = [bid for bid, secs in assigned_map.items() if not secs]
+    duplicates = [
+        {
+            "block_id": bid,
+            "section_ids": secs,
+            "text_preview": next((b.get("text", "")[:160] for b in blocks if b.get("id") == bid), ""),
+        }
+        for bid, secs in assigned_map.items()
+        if len(secs) > 1
+    ]
+    mapping_result = {
+        "block_map": {
+            bid: {"block_id": bid, "section_ids": secs, "confidence": 100 if secs else 0, "reason": "User mapping"}
+            for bid, secs in assigned_map.items()
+        },
+        "assignments": assignments,
+        "unassigned_ids": unassigned_ids,
+        "duplicates": duplicates,
+        "batch_count": 0,
     }
-    fmt_guide = format_instructions.get(fmt, format_instructions["IEEE"])
+    assembled = assemble_structured_document(template, blocks, mapping_result, title=title)
+    return jsonify(assembled)
 
-    prompt = f"""You are an expert scientific writer. Draft a structured academic paper in {fmt_guide} based STRICTLY on the provided research notes and structured fields.
 
-CRITICAL ANTI-FABRICATION RULES:
-- Use ONLY facts, experiments, datasets, metrics, parameters, findings, and references explicitly present in the provided notes.
-- NEVER fabricate citations, author names, DOIs, years, experimental numbers, tables, or statistical results.
-- Whenever required evidence, literature citations, dataset details, or results are missing from the notes, insert a clear placeholder such as `[MISSING: Citation needed]` or `[MISSING: <specific information not provided in source notes>]`.
-- In the References section, include ONLY references explicitly found in the source notes; if none exist, write `[MISSING: No bibliographic references provided in source notes]` and list recommended search topics instead of inventing papers.
-- Include a short `## Missing Information & Verification Gaps` section at the end summarizing all gaps detected.{truncation_note}
+@app.route("/api/import-document", methods=["POST"])
+def import_document():
+    """
+    Mode C — Import an existing document (.docx, .pdf, .html, .md, .txt, .rtf)
+    preserving structure and formatting wherever technically supported,
+    without automatically rewriting any content, and returning clear warnings
+    for unsupported formatting elements.
+    """
+    if "file" not in request.files:
+        return jsonify({"error": "No file uploaded"}), 400
+    f = request.files["file"]
+    raw_name = getattr(f, "filename", "") or "document.txt"
+    filename = sanitize_upload_filename(raw_name)
+    ext = os.path.splitext(filename)[1].lower().strip(".")
 
-Structured research data:
-- Hypothesis: {structured.get('hypothesis', 'Not specified')}
-- Methodology: {structured.get('procedure', 'Not specified')}
-- Parameters: {structured.get('parameters', 'Not specified')}
-- Results: {structured.get('results', 'Not specified')}
-- Conclusion: {structured.get('conclusion', 'Not specified')}
-- Keywords: {structured.get('keywords', 'Not specified')}
+    if ext == "doc":
+        return jsonify({
+            "error": "Legacy .doc binary format is not supported. Please convert to .docx, .pdf, or .txt."
+        }), 400
+    if ext not in ALLOWED_EXTENSIONS:
+        return jsonify({
+            "error": f"Unsupported file type '.{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}."
+        }), 400
 
-Source notes:
-\"\"\"
-{prompt_text}
-\"\"\"
+    content_bytes = f.read()
+    if not content_bytes:
+        return jsonify({"error": f"Uploaded file '{filename}' is empty."}), 400
 
-Write using Markdown headings (`#` for Title, `##` for major sections: Abstract, Keywords, 1. Introduction, 2. Literature Review, 3. Methodology, 4. Results, 5. Discussion, 6. Conclusion, References, Missing Information & Verification Gaps). Use formal academic language without inventing data."""
+    warnings: list[str] = []
+    html_parts: list[str] = []
+    title = os.path.splitext(filename)[0].replace("_", " ").replace("-", " ").strip() or "Imported Document"
+    pages = 1
+    plain_text = ""
 
-    return sse_response(prompt, max_tokens=8192, context_meta=context_meta)
+    if ext == "docx":
+        if not DOCX_OK:
+            return jsonify({"error": "python-docx is not installed on server for DOCX import."}), 503
+        try:
+            from docx.oxml.ns import qn
+            doc = DocxDocument(io.BytesIO(content_bytes))
+
+            # Detect unsupported Word structures for explicit user warnings
+            has_headers_footers = any(
+                any(p.text.strip() for p in sec.header.paragraphs) or any(p.text.strip() for p in sec.footer.paragraphs)
+                for sec in doc.sections
+            )
+            if has_headers_footers:
+                warnings.append("Word section headers/footers are configured separately in Page Setup and were not merged into body text.")
+
+            body_xml = doc.element.body
+            if body_xml.xpath(".//*[local-name()='oMath' or local-name()='oMathPara']"):
+                warnings.append("Native Word OMML equations detected; equation formatting may not be preserved verbatim.")
+            if body_xml.xpath(".//*[local-name()='drawing' or local-name()='pict']"):
+                # Try extracting inline images; warn about vector shapes/charts
+                if body_xml.xpath(".//*[local-name()='chart' or local-name()='wsp' or local-name()='txbxContent']"):
+                    warnings.append("Embedded Word charts, vector shapes, or text boxes cannot be reconstructed in HTML.")
+
+            # Extract embedded raster images by relationship ID
+            rId_to_data_uri: dict[str, str] = {}
+            for rel in doc.part.rels.values():
+                if "image" in (rel.reltype or ""):
+                    try:
+                        img_part = rel.target_part
+                        ctype = (img_part.content_type or "image/png").lower()
+                        if ctype in ("image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"):
+                            b64 = base64.b64encode(img_part.blob).decode("ascii")
+                            rId_to_data_uri[rel.rId] = f"data:{ctype};base64,{b64}"
+                        else:
+                            warnings.append(f"Unsupported embedded image type ({ctype}) omitted.")
+                    except Exception:
+                        warnings.append("An embedded image could not be extracted.")
+
+            def render_docx_runs(para) -> str:
+                buf = []
+                # Check for embedded blip images inside runs
+                for blip in para._p.xpath(".//*[local-name()='blip']"):
+                    embed_id = blip.get(qn("r:embed"))
+                    if embed_id and embed_id in rId_to_data_uri:
+                        buf.append(f'<img src="{rId_to_data_uri[embed_id]}" alt="Imported figure" style="max-width:100%;margin:8px 0;" />')
+                for run in para.runs:
+                    txt = html_mod.escape(run.text or "")
+                    if not txt:
+                        continue
+                    if run.bold:
+                        txt = f"<strong>{txt}</strong>"
+                    if run.italic:
+                        txt = f"<em>{txt}</em>"
+                    if run.underline:
+                        txt = f"<u>{txt}</u>"
+                    if run.font and run.font.strike:
+                        txt = f"<s>{txt}</s>"
+                    buf.append(txt)
+                return "".join(buf)
+
+            from docx.table import Table
+            from docx.text.paragraph import Paragraph
+
+            list_mode = None  # None | 'ul' | 'ol'
+            list_items: list[str] = []
+
+            def flush_list():
+                nonlocal list_mode, list_items
+                if list_mode and list_items:
+                    html_parts.append(f"<{list_mode}>" + "".join(list_items) + f"</{list_mode}>")
+                list_mode = None
+                list_items = []
+
+            para_map = {p._p: p for p in doc.paragraphs}
+            table_map = {t._tbl: t for t in doc.tables}
+            plain_chunks = []
+
+            for child in doc.element.body:
+                if child in para_map:
+                    p = para_map[child]
+                    style_name = (p.style.name if p.style else "") or ""
+                    inner = render_docx_runs(p)
+                    raw_p_text = p.text.strip()
+                    if raw_p_text:
+                        plain_chunks.append(raw_p_text)
+
+                    if not inner.strip():
+                        flush_list()
+                        continue
+
+                    low_style = style_name.lower()
+                    if low_style.startswith("title"):
+                        flush_list()
+                        title = raw_p_text or title
+                        html_parts.append(f"<h1>{inner}</h1>")
+                    elif low_style.startswith("heading 1"):
+                        flush_list()
+                        html_parts.append(f"<h2>{inner}</h2>")
+                    elif low_style.startswith("heading 2"):
+                        flush_list()
+                        html_parts.append(f"<h3>{inner}</h3>")
+                    elif low_style.startswith("heading"):
+                        flush_list()
+                        html_parts.append(f"<h4>{inner}</h4>")
+                    elif "list bullet" in low_style:
+                        if list_mode == "ol":
+                            flush_list()
+                        list_mode = "ul"
+                        list_items.append(f"<li>{inner}</li>")
+                    elif "list number" in low_style:
+                        if list_mode == "ul":
+                            flush_list()
+                        list_mode = "ol"
+                        list_items.append(f"<li>{inner}</li>")
+                    else:
+                        flush_list()
+                        html_parts.append(f"<p>{inner}</p>")
+                elif child in table_map:
+                    flush_list()
+                    tbl = table_map[child]
+                    rows_html = []
+                    for r_i, row in enumerate(tbl.rows):
+                        cell_tag = "th" if r_i == 0 else "td"
+                        cells_html = []
+                        row_txt = []
+                        for cell in row.cells:
+                            c_txt = html_mod.escape(cell.text.strip())
+                            row_txt.append(cell.text.strip())
+                            cells_html.append(f"<{cell_tag}>{c_txt or '&nbsp;'}</{cell_tag}>")
+                        if any(row_txt):
+                            plain_chunks.append(" | ".join(row_txt))
+                        rows_html.append("<tr>" + "".join(cells_html) + "</tr>")
+                    if rows_html:
+                        html_parts.append("<table>" + "".join(rows_html) + "</table>")
+
+            flush_list()
+            plain_text = "\n\n".join(plain_chunks)
+            pages = max(1, len(plain_chunks) // 10)
+        except Exception:
+            return jsonify({"error": f"Could not import DOCX '{filename}'. The file may be corrupted."}), 400
+
+    elif ext == "pdf":
+        if not PDF_OK:
+            return jsonify({"error": "PyMuPDF (fitz) is not installed on server for PDF import."}), 503
+        try:
+            doc = fitz.open(stream=content_bytes, filetype="pdf")
+            pages = len(doc)
+            warnings.append("PDF import preserves text paragraphs and page boundaries; complex multi-column layouts, fonts, and vector tables cannot be reconstructed 1:1.")
+            page_texts = []
+            for p_idx, page in enumerate(doc, start=1):
+                if p_idx > 1:
+                    html_parts.append('<div class="page-break" contenteditable="false"><span class="page-break-label">Page Break</span></div>')
+                blocks = page.get_text("blocks")
+                p_chunks = []
+                for blk in sorted(blocks, key=lambda b: (round(b[1], 1), round(b[0], 1))):
+                    txt = (blk[4] or "").strip() if len(blk) >= 5 else ""
+                    if not txt:
+                        continue
+                    p_chunks.append(txt)
+                    escaped = html_mod.escape(txt).replace("\n", "<br>")
+                    html_parts.append(f"<p>{escaped}</p>")
+                if p_chunks:
+                    page_texts.append("\n\n".join(p_chunks))
+            plain_text = "\n\n".join(page_texts)
+        except Exception:
+            return jsonify({"error": f"Could not import PDF '{filename}'. The file may be corrupted or encrypted."}), 400
+
+    else:
+        raw_txt = ""
+        for enc in ["utf-8", "utf-8-sig", "latin-1", "cp1252"]:
+            try:
+                raw_txt = content_bytes.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        if not raw_txt:
+            raw_txt = content_bytes.decode("utf-8", errors="ignore")
+
+        if ext in ("html", "htm"):
+            p = _SimpleHTMLTreeParser()
+            p.feed(raw_txt)
+            p.close()
+            html_parts.append(_render_nodes_to_safe_html(p.root.children))
+            plain_text = _node_plain_text(p.root)
+            warnings.append("Imported HTML was sanitized to remove scripts, styles, and unsupported interactive tags.")
+        elif ext == "md":
+            plain_text = raw_txt
+            found_h1 = False
+            # Preserve markdown structure deterministically on backend
+            for line_block in re.split(r"\n\s*\n+", raw_txt.replace("\r\n", "\n")):
+                blk = line_block.strip()
+                if not blk:
+                    continue
+                hm = re.match(r"^(#{1,4})\s+(.+)$", blk)
+                if hm:
+                    lvl = min(4, len(hm.group(1)))
+                    if lvl == 1 and not found_h1:
+                        title = hm.group(2).strip()
+                        found_h1 = True
+                    html_parts.append(f"<h{lvl}>{html_mod.escape(hm.group(2))}</h{lvl}>")
+                else:
+                    html_parts.append(f"<p>{html_mod.escape(blk).replace(chr(10), '<br>')}</p>")
+        else:
+            plain_text = raw_txt
+            for line_block in re.split(r"\n\s*\n+", raw_txt.replace("\r\n", "\n")):
+                blk = line_block.strip()
+                if blk:
+                    html_parts.append(f"<p>{html_mod.escape(blk).replace(chr(10), '<br>')}</p>")
+        pages = max(1, len(plain_text.splitlines()) // 40)
+
+    if not plain_text.strip() and not html_parts:
+        return jsonify({"error": f"No readable content found in '{filename}'."}), 400
+
+    return jsonify({
+        "filename": filename,
+        "type": ext,
+        "title": title,
+        "html": "\n".join(html_parts),
+        "text": plain_text,
+        "pages": pages,
+        "word_count": len(re.findall(r"\w+", plain_text)),
+        "warnings": warnings,
+    })
 
 
 @app.route("/api/rewrite", methods=["POST"])
@@ -1223,106 +1562,10 @@ Return ONLY valid JSON."""
         return jsonify({"error": "Quality scoring failed"}), 500
 
 
-@app.route("/api/generate-section", methods=["POST"])
-def generate_section():
-    """Generate a specific missing section based strictly on document context."""
-    body = request.get_json(force=True) or {}
-    section = body.get("section", "").strip()
-    if not section:
-        return jsonify({"error": "No section specified"}), 400
-    context, _, err_resp = resolve_session_text(body, ("context", "text"))
-    if err_resp:
-        return err_resp
-    fmt = body.get("format", "IEEE")
-
-    prompt_ctx, ctx_meta = prepare_prompt_text(context)
-
-    section_guides = {
-        "abstract": "Write a concise ~200-word abstract summarizing only the research problem, methodology, key results, and conclusions present in the context.",
-        "introduction": "Write a comprehensive Introduction covering background, problem motivation, research gap, contributions, and paper organization based on the context.",
-        "literature_review": "Write a Literature Review structure based strictly on works mentioned in the context. For missing prior-work citations, insert `[MISSING: Literature citation needed for ...]` instead of fabricating references.",
-        "methodology": "Write a detailed Methodology section describing only the research design, data collection, analysis methods, tools, and validation approach present in the context; mark missing details as `[MISSING: ...]`.",
-        "results": "Write a Results section presenting only the quantitative findings, comparisons, and metrics found in the context; mark absent metrics as `[MISSING: ...]`.",
-        "discussion": "Write a Discussion section interpreting the observed results, implications, and limitations grounded in the context.",
-        "conclusion": "Write a Conclusion section summarizing verified contributions, key findings, limitations, and future research directions.",
-        "future_scope": "Write a Future Scope section proposing 5-7 specific, actionable research directions extending this work.",
-        "references": "Extract and format ONLY the references/citations actually present in the context in proper format. If none are present, state `[MISSING: No references found in source notes]` and list recommended search queries instead of inventing references."
-    }
-
-    guide = section_guides.get(section.lower().replace(" ", "_"), f"Write a complete {section} section for a research paper grounded strictly in the provided context.")
-
-    prompt = f"""{guide}
-
-STRICT ANTI-FABRICATION RULE:
-- Do NOT invent citations, author names, years, experimental values, or dataset statistics.
-- Mark any missing information with `[MISSING: <what is needed>]`.
-
-Format: {fmt}
-
-Research context:
-\"\"\"
-{prompt_ctx}
-\"\"\"
-
-Write only the section content in Markdown, starting directly with a `## <Section Name>` heading. Use formal academic language."""
-
-    return sse_response(prompt, max_tokens=4096, context_meta=ctx_meta)
-
-
 @app.route("/api/templates", methods=["GET"])
 def get_templates():
-    """Return available journal/paper templates."""
-    templates = [
-        {
-            "id": "ieee-paper",
-            "name": "IEEE Conference Paper",
-            "description": "Standard IEEE Transactions format with double-column layout guidelines",
-            "format": "IEEE",
-            "sections": ["Abstract", "Introduction", "Related Work", "Methodology", "Results", "Conclusion", "References"],
-            "icon": "📄"
-        },
-        {
-            "id": "apa-research",
-            "name": "APA Research Paper",
-            "description": "APA 7th edition format for social sciences and psychology",
-            "format": "APA",
-            "sections": ["Abstract", "Introduction", "Literature Review", "Method", "Results", "Discussion", "References"],
-            "icon": "📋"
-        },
-        {
-            "id": "nature-article",
-            "name": "Nature Journal Article",
-            "description": "Concise, high-impact format for Nature family journals",
-            "format": "Nature",
-            "sections": ["Abstract", "Introduction", "Results", "Discussion", "Methods", "References"],
-            "icon": "🌿"
-        },
-        {
-            "id": "phd-thesis",
-            "name": "PhD Thesis / Dissertation",
-            "description": "Comprehensive thesis structure for doctoral research",
-            "format": "Thesis",
-            "sections": ["Abstract", "Acknowledgements", "Introduction", "Literature Review", "Research Gap", "Methodology", "Results", "Discussion", "Conclusion", "Bibliography", "Appendix"],
-            "icon": "🎓"
-        },
-        {
-            "id": "systematic-review",
-            "name": "Systematic Literature Review",
-            "description": "PRISMA-compliant systematic review structure",
-            "format": "Review",
-            "sections": ["Abstract", "Introduction", "Search Strategy", "Inclusion Criteria", "Results", "Quality Assessment", "Discussion", "Conclusion"],
-            "icon": "🔍"
-        },
-        {
-            "id": "acm-paper",
-            "name": "ACM Conference Paper",
-            "description": "ACM SIG format for computing conferences",
-            "format": "ACM",
-            "sections": ["Abstract", "CCS Concepts", "Introduction", "Related Work", "Design", "Implementation", "Evaluation", "Conclusion"],
-            "icon": "💻"
-        }
-    ]
-    return jsonify({"templates": templates})
+    """Return all deterministic academic/research templates."""
+    return jsonify({"templates": list_templates()})
 
 
 # ── Phase 3: Document Export Helpers & Routes ────────────────────────────────
@@ -1339,7 +1582,7 @@ class _SafeDOMNode:
 
 class _SimpleHTMLTreeParser(HTMLParser):
     VOID_TAGS = {"br", "hr", "img"}
-    SKIP_TAGS = {"script", "style", "iframe", "object", "embed", "svg"}
+    SKIP_TAGS = {"script", "style", "iframe", "object", "embed", "svg", "button"}
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -1349,15 +1592,16 @@ class _SimpleHTMLTreeParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         t = tag.lower()
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+        cls_tokens = set(attr_map.get("class", "").split())
         if self._skip_depth > 0:
             if t not in self.VOID_TAGS:
                 self._skip_depth += 1
             return
-        if t in self.SKIP_TAGS:
+        if t in self.SKIP_TAGS or "ui-only" in cls_tokens or "source-badge" in cls_tokens or "page-break-label" in cls_tokens:
             if t not in self.VOID_TAGS:
                 self._skip_depth = 1
             return
-        attr_map = {k.lower(): (v or "") for k, v in attrs}
         node = _SafeDOMNode(tag=t, attrs=attr_map)
         self._stack[-1].children.append(node)
         if t not in self.VOID_TAGS:
@@ -1461,6 +1705,11 @@ def _emit_docx_inline_runs(paragraph, node: _SafeDOMNode, style_flags: dict | No
         paragraph.add_run("\n")
         return
 
+    if node.tag == "a":
+        href = node.attrs.get("href", "").strip()
+        if href.lower().startswith(("http://", "https://", "mailto:")):
+            pass
+
     next_flags = dict(flags)
     if node.tag in ("strong", "b"):
         next_flags["bold"] = True
@@ -1477,17 +1726,37 @@ def _emit_docx_inline_runs(paragraph, node: _SafeDOMNode, style_flags: dict | No
         _emit_docx_inline_runs(paragraph, child, next_flags)
 
 
-def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict) -> bytes:
+def _set_docx_columns(section, num_cols: int, gap_mm: float = 4.2):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    sectPr = section._sectPr
+    cols = sectPr.find(qn("w:cols"))
+    if cols is None:
+        cols = OxmlElement("w:cols")
+        sectPr.append(cols)
+    cols.set(qn("w:num"), str(max(1, min(2, int(num_cols)))))
+    # Twips: 1 mm ~= 56.6929 twips
+    cols.set(qn("w:space"), str(int(round(gap_mm * 56.69))))
+
+
+def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict, layout_config: dict | None = None) -> bytes:
     if not DOCX_OK:
         raise RuntimeError("python-docx is not installed on the server.")
     from docx import Document as DocxDocument
-    from docx.shared import Inches, Pt, RGBColor
+    from docx.shared import Inches, Mm, Pt, RGBColor
     from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    cfg = layout_config or {}
+    page_cfg = cfg.get("page") or {}
+    typo_cfg = cfg.get("typography") or {}
+    col_cfg = cfg.get("layout") or {}
+    hf_cfg = cfg.get("header_footer") or {}
 
     include_toc = bool(options.get("include_toc", True))
     include_refs = bool(options.get("include_refs", True))
-    include_page_nums = bool(options.get("include_page_nums", True))
-    include_hdr_ftr = bool(options.get("include_header_footer", True))
+    include_page_nums = bool(options.get("include_page_nums", hf_cfg.get("show_page_numbers", True)))
+    include_hdr_ftr = bool(options.get("include_header_footer", hf_cfg.get("show_header", True) or hf_cfg.get("show_footer", True)))
 
     parser = _SimpleHTMLTreeParser()
     parser.feed(html_body or "")
@@ -1496,20 +1765,48 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict) -> by
     nodes = _filter_reference_nodes(parser.root.children, include_refs=include_refs)
     doc = DocxDocument()
 
-    # Configure header / footer
+    # Apply page geometry, margins, font, spacing, and columns
     section = doc.sections[0]
+    width_mm = float(page_cfg.get("width_mm") or 210.0)
+    height_mm = float(page_cfg.get("height_mm") or 297.0)
+    section.page_width = Mm(width_mm)
+    section.page_height = Mm(height_mm)
+    margins = page_cfg.get("margins_mm") or {}
+    section.top_margin = Mm(float(margins.get("top") or 25.4))
+    section.right_margin = Mm(float(margins.get("right") or 25.4))
+    section.bottom_margin = Mm(float(margins.get("bottom") or 25.4))
+    section.left_margin = Mm(float(margins.get("left") or 25.4))
+
+    num_cols = int(col_cfg.get("columns") or 1)
+    if num_cols > 1:
+        _set_docx_columns(section, num_cols, float(col_cfg.get("column_gap_mm") or 4.2))
+
+    normal_style = doc.styles["Normal"]
+    docx_font = str(typo_cfg.get("docx_font") or "Georgia")
+    body_size_pt = float(typo_cfg.get("body_size_pt") or 11.0)
+    line_spacing = float(typo_cfg.get("line_spacing") or 1.5)
+    para_spacing_pt = float(typo_cfg.get("paragraph_spacing_pt") or 6.0)
+    normal_style.font.name = docx_font
+    normal_style.font.size = Pt(body_size_pt)
+    normal_style.paragraph_format.line_spacing = line_spacing
+    normal_style.paragraph_format.space_after = Pt(para_spacing_pt)
+
+    # Configure header / footer
+    header_txt = str(hf_cfg.get("header_text") or "").strip() or f"{title} · {fmt}"
+    footer_txt = str(hf_cfg.get("footer_text") or "").strip()
     if include_hdr_ftr:
         hdr_p = section.header.paragraphs[0]
         hdr_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        hdr_run = hdr_p.add_run(f"{title} · {fmt}")
+        hdr_run = hdr_p.add_run(header_txt)
         hdr_run.font.size = Pt(9)
         hdr_run.font.color.rgb = RGBColor(100, 116, 139)
 
     if include_hdr_ftr or include_page_nums:
         ftr_p = section.footer.paragraphs[0]
-        ftr_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        if include_hdr_ftr:
-            r1 = ftr_p.add_run("ResearchAI  |  ")
+        pos = str(hf_cfg.get("page_number_position") or "center").lower()
+        ftr_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if pos == "right" else WD_ALIGN_PARAGRAPH.CENTER
+        if include_hdr_ftr and footer_txt:
+            r1 = ftr_p.add_run(f"{footer_txt}  |  ")
             r1.font.size = Pt(9)
             r1.font.color.rgb = RGBColor(100, 116, 139)
         if include_page_nums:
@@ -1521,15 +1818,12 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict) -> by
             r_pg.font.color.rgb = RGBColor(100, 116, 139)
             _add_docx_page_number_field(r_pg)
 
-    # Document Title & Format subtitle
-    title_p = doc.add_heading(title or "Untitled Research Paper", level=0)
-    title_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    sub_p = doc.add_paragraph()
-    sub_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    sub_run = sub_p.add_run(f"Format: {fmt}  ·  Generated {datetime.now().strftime('%Y-%m-%d')}")
-    sub_run.italic = True
-    sub_run.font.size = Pt(10)
-    sub_run.font.color.rgb = RGBColor(100, 116, 139)
+    # Document Title (avoid duplicating only when body already starts with matching H1)
+    first_nonempty = next((n for n in nodes if n.tag != "#text" or n.text.strip()), None)
+    first_h1_text = _node_plain_text(first_nonempty).strip() if (first_nonempty and first_nonempty.tag == "h1") else ""
+    if not (first_h1_text and title and first_h1_text.lower() == title.strip().lower()):
+        title_p = doc.add_heading(title or "Untitled Research Paper", level=0)
+        title_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
     # Optional Table of Contents
     headings = _collect_headings(nodes)
@@ -1542,6 +1836,10 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict) -> by
 
     def render_block(node: _SafeDOMNode):
         tag = node.tag
+        cls_tokens = set(node.attrs.get("class", "").split())
+        if tag == "div" and "page-break" in cls_tokens:
+            doc.add_page_break()
+            return
         if tag == "#text":
             if node.text.strip():
                 doc.add_paragraph(node.text.strip())
@@ -1566,7 +1864,8 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict) -> by
                 try:
                     img_bytes = base64.b64decode(m.group(2), validate=True)
                     if len(img_bytes) <= 10 * 1024 * 1024:
-                        doc.add_picture(io.BytesIO(img_bytes), width=Inches(5.5))
+                        max_img_in = 3.0 if num_cols == 2 else 5.5
+                        doc.add_picture(io.BytesIO(img_bytes), width=Inches(max_img_in))
                 except Exception:
                     doc.add_paragraph("[Embedded figure omitted]")
             return
@@ -1607,8 +1906,8 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict) -> by
                         collect_rows(c)
             collect_rows(node)
             if rows:
-                num_cols = max(len(r) for r in rows)
-                tbl = doc.add_table(rows=len(rows), cols=num_cols)
+                num_cols_t = max(len(r) for r in rows)
+                tbl = doc.add_table(rows=len(rows), cols=num_cols_t)
                 tbl.style = "Table Grid"
                 for r_idx, row_cells in enumerate(rows):
                     for c_idx, cell_node in enumerate(row_cells):
@@ -1619,8 +1918,10 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict) -> by
             return
 
         if tag in ("p", "div"):
-            # Handle embedded images or nested block children inside div/p
-            has_nested_block = any(c.tag in ("p", "div", "table", "ul", "ol", "pre", "h1", "h2", "h3", "h4", "img") for c in node.children)
+            has_nested_block = any(
+                c.tag in ("p", "div", "table", "ul", "ol", "pre", "h1", "h2", "h3", "h4", "img")
+                for c in node.children
+            )
             if has_nested_block:
                 inline_buf = []
                 for c in node.children:
@@ -1640,6 +1941,13 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict) -> by
             else:
                 if _node_plain_text(node).strip():
                     p = doc.add_paragraph()
+                    align = node.attrs.get("style", "")
+                    if "text-align: center" in align or "text-align:center" in align:
+                        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    elif "text-align: right" in align or "text-align:right" in align:
+                        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+                    elif "text-align: justify" in align or "text-align:justify" in align:
+                        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
                     _emit_docx_inline_runs(p, node)
             return
 
@@ -1657,16 +1965,28 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict) -> by
 def _render_nodes_to_safe_html(nodes: list[_SafeDOMNode]) -> str:
     parts = []
     for n in nodes:
+        cls_tokens = set(n.attrs.get("class", "").split())
         if n.tag == "#text":
             parts.append(html_mod.escape(n.text))
         elif n.tag == "br":
             parts.append("<br>")
         elif n.tag == "hr":
             parts.append("<hr>")
+        elif n.tag == "div" and "page-break" in cls_tokens:
+            parts.append('<div style="page-break-before:always;height:0;"></div>')
+        elif n.tag == "mark" and "find-highlight" in cls_tokens:
+            parts.append(_render_nodes_to_safe_html(n.children))
         elif n.tag == "img":
             src = n.attrs.get("src", "")
             if re.match(r'^data:image/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+$', src):
                 parts.append(f'<img src="{src}" style="max-width:100%;" />')
+        elif n.tag == "a":
+            href = n.attrs.get("href", "").strip()
+            inner = _render_nodes_to_safe_html(n.children)
+            if href.lower().startswith(("http://", "https://", "mailto:", "#")):
+                parts.append(f'<a href="{html_mod.escape(href)}">{inner}</a>')
+            else:
+                parts.append(inner)
         elif n.tag in ("h1", "h2", "h3", "h4", "p", "div", "ul", "ol", "li", "blockquote", "pre", "code", "strong", "b", "em", "i", "u", "s", "table", "thead", "tbody", "tr", "th", "td", "span", "mark", "sub", "sup"):
             inner = _render_nodes_to_safe_html(n.children)
             parts.append(f"<{n.tag}>{inner}</{n.tag}>")
@@ -1675,14 +1995,20 @@ def _render_nodes_to_safe_html(nodes: list[_SafeDOMNode]) -> str:
     return "".join(parts)
 
 
-def _build_pdf_bytes(title: str, fmt: str, html_body: str, options: dict) -> bytes:
+def _build_pdf_bytes(title: str, fmt: str, html_body: str, options: dict, layout_config: dict | None = None) -> bytes:
     if not PDF_OK:
         raise RuntimeError("PyMuPDF (fitz) is not installed on the server.")
 
+    cfg = layout_config or {}
+    page_cfg = cfg.get("page") or {}
+    typo_cfg = cfg.get("typography") or {}
+    col_cfg = cfg.get("layout") or {}
+    hf_cfg = cfg.get("header_footer") or {}
+
     include_toc = bool(options.get("include_toc", True))
     include_refs = bool(options.get("include_refs", True))
-    include_page_nums = bool(options.get("include_page_nums", True))
-    include_hdr_ftr = bool(options.get("include_header_footer", True))
+    include_page_nums = bool(options.get("include_page_nums", hf_cfg.get("show_page_numbers", True)))
+    include_hdr_ftr = bool(options.get("include_header_footer", hf_cfg.get("show_header", True) or hf_cfg.get("show_footer", True)))
 
     parser = _SimpleHTMLTreeParser()
     parser.feed(html_body or "")
@@ -1698,65 +2024,93 @@ def _build_pdf_bytes(title: str, fmt: str, html_body: str, options: dict) -> byt
         )
         toc_html = f'<div class="toc"><h2>Table of Contents</h2><ul>{items}</ul></div><hr>'
 
+    first_nonempty = next((n for n in nodes if n.tag != "#text" or n.text.strip()), None)
+    title_block = "" if (first_nonempty and first_nonempty.tag == "h1") else f"<h1>{html_mod.escape(title or 'Untitled Research Paper')}</h1>"
+
+    body_font = str(typo_cfg.get("font_family") or "Georgia, serif")
+    body_pt = float(typo_cfg.get("body_size_pt") or 11.0)
+    line_sp = float(typo_cfg.get("line_spacing") or 1.55)
     safe_body_html = _render_nodes_to_safe_html(nodes)
+
     full_html = f"""<!DOCTYPE html>
 <html><head><style>
-  body {{ font-family: Georgia, serif; font-size: 11pt; line-height: 1.65; color: #1F2937; }}
-  h1 {{ font-size: 18pt; text-align: center; margin: 0 0 6pt; color: #0F172A; }}
-  .subtitle {{ text-align: center; font-size: 9.5pt; color: #64748B; font-style: italic; margin-bottom: 14pt; }}
-  h2 {{ font-size: 13pt; margin: 14pt 0 6pt; color: #1D4ED8; border-bottom: 1px solid #E2E8F0; padding-bottom: 3pt; }}
-  h3 {{ font-size: 11.5pt; margin: 10pt 0 4pt; color: #1E293B; }}
-  p {{ margin: 0 0 8pt; }}
-  ul, ol {{ margin: 0 0 8pt 18pt; }}
-  table {{ width: 100%; border-collapse: collapse; margin: 10pt 0; font-size: 9.5pt; }}
-  th, td {{ border: 1px solid #CBD5E1; padding: 5pt 7pt; text-align: left; }}
+  body {{ font-family: {body_font}; font-size: {body_pt}pt; line-height: {line_sp}; color: #1F2937; }}
+  h1 {{ font-size: 18pt; text-align: center; margin: 0 0 8pt; color: #0F172A; }}
+  h2 {{ font-size: 12.5pt; margin: 12pt 0 5pt; color: #1D4ED8; border-bottom: 1px solid #E2E8F0; padding-bottom: 2pt; }}
+  h3 {{ font-size: 11pt; margin: 9pt 0 4pt; color: #1E293B; }}
+  p {{ margin: 0 0 7pt; }}
+  ul, ol {{ margin: 0 0 8pt 16pt; }}
+  table {{ width: 100%; border-collapse: collapse; margin: 8pt 0; font-size: 9pt; }}
+  th, td {{ border: 1px solid #CBD5E1; padding: 4pt 6pt; text-align: left; }}
   th {{ background-color: #F1F5F9; font-weight: bold; }}
-  pre {{ background-color: #F8FAFC; border: 1px solid #E2E8F0; padding: 8pt; font-family: monospace; font-size: 9pt; }}
-  blockquote {{ border-left: 3px solid #2563EB; padding-left: 10pt; color: #475569; font-style: italic; }}
-  .toc {{ background-color: #F8FAFC; padding: 8pt 12pt; border: 1px solid #E2E8F0; margin-bottom: 12pt; }}
+  pre {{ background-color: #F8FAFC; border: 1px solid #E2E8F0; padding: 6pt; font-family: monospace; font-size: 8.5pt; }}
+  blockquote {{ border-left: 3px solid #2563EB; padding-left: 8pt; color: #475569; font-style: italic; }}
+  .toc {{ background-color: #F8FAFC; padding: 8pt 10pt; border: 1px solid #E2E8F0; margin-bottom: 10pt; }}
 </style></head>
 <body>
-  <h1>{html_mod.escape(title or 'Untitled Research Paper')}</h1>
-  <div class="subtitle">Format: {html_mod.escape(fmt)} &middot; {datetime.now().strftime('%Y-%m-%d')}</div>
+  {title_block}
   {toc_html}
   {safe_body_html}
 </body></html>"""
 
+    mm_to_pt = 72.0 / 25.4
+    pw = float(page_cfg.get("width_mm") or 210.0) * mm_to_pt
+    ph = float(page_cfg.get("height_mm") or 297.0) * mm_to_pt
+    margins = page_cfg.get("margins_mm") or {}
+    m_top = max(44.0 if include_hdr_ftr else 36.0, float(margins.get("top") or 20.0) * mm_to_pt)
+    m_bottom = max(44.0 if (include_hdr_ftr or include_page_nums) else 36.0, float(margins.get("bottom") or 20.0) * mm_to_pt)
+    m_left = float(margins.get("left") or 20.0) * mm_to_pt
+    m_right = float(margins.get("right") or 20.0) * mm_to_pt
+
+    num_cols = int(col_cfg.get("columns") or 1)
+    gap_pt = float(col_cfg.get("column_gap_mm") or 4.2) * mm_to_pt
+
+    if num_cols == 2:
+        col_w = (pw - m_left - m_right - gap_pt) / 2.0
+        col_rects = [
+            fitz.Rect(m_left, m_top, m_left + col_w, ph - m_bottom),
+            fitz.Rect(m_left + col_w + gap_pt, m_top, pw - m_right, ph - m_bottom),
+        ]
+    else:
+        col_rects = [fitz.Rect(m_left, m_top, pw - m_right, ph - m_bottom)]
+
     bio = io.BytesIO()
     story = fitz.Story(full_html)
     writer = fitz.DocumentWriter(bio)
-    mediabox = fitz.Rect(0, 0, 595, 842)  # A4
-    top_margin = 54 if include_hdr_ftr else 40
-    bottom_margin = 54 if (include_hdr_ftr or include_page_nums) else 40
-    content_rect = fitz.Rect(46, top_margin, 549, 842 - bottom_margin)
+    mediabox = fitz.Rect(0, 0, pw, ph)
 
     more = True
     while more:
         dev = writer.begin_page(mediabox)
-        more, _ = story.place(content_rect)
-        story.draw(dev, None)
+        for rect in col_rects:
+            more, _ = story.place(rect)
+            story.draw(dev, None)
+            if not more:
+                break
         writer.end_page()
     writer.close()
 
+    header_txt = str(hf_cfg.get("header_text") or "").strip() or f"{title[:70]}  ({fmt})"
+    footer_txt = str(hf_cfg.get("footer_text") or "").strip()
     if include_hdr_ftr or include_page_nums:
         pdf_doc = fitz.open(stream=bio.getvalue(), filetype="pdf")
         total_pages = len(pdf_doc)
         for i, page in enumerate(pdf_doc, start=1):
             if include_hdr_ftr:
                 page.insert_text(
-                    fitz.Point(46, 32),
-                    f"{title[:70]}  ({fmt})",
+                    fitz.Point(m_left, 28),
+                    header_txt[:80],
                     fontsize=8.5,
                     color=(0.39, 0.45, 0.55),
                 )
             footer_parts = []
-            if include_hdr_ftr:
-                footer_parts.append("ResearchAI")
+            if include_hdr_ftr and footer_txt:
+                footer_parts.append(footer_txt)
             if include_page_nums:
                 footer_parts.append(f"Page {i} of {total_pages}")
             if footer_parts:
                 page.insert_text(
-                    fitz.Point(46, 822),
+                    fitz.Point(m_left, ph - 20),
                     "  |  ".join(footer_parts),
                     fontsize=8.5,
                     color=(0.39, 0.45, 0.55),
@@ -1777,9 +2131,10 @@ def export_docx():
     fmt = str(body.get("format", "IEEE")).upper()
     html_body = str(body.get("html", ""))
     options = body.get("options") if isinstance(body.get("options"), dict) else {}
+    layout_config = body.get("layout_config") if isinstance(body.get("layout_config"), dict) else None
 
     try:
-        docx_bytes = _build_docx_bytes(title, fmt, html_body, options)
+        docx_bytes = _build_docx_bytes(title, fmt, html_body, options, layout_config=layout_config)
         safe_name = sanitize_upload_filename(f"{title}.docx")
         if not safe_name.endswith(".docx"):
             safe_name += ".docx"
@@ -1796,15 +2151,16 @@ def export_docx():
 
 @app.route("/api/export/pdf", methods=["POST"])
 def export_pdf():
-    """Generate a valid A4 PDF document from editor HTML using PyMuPDF."""
+    """Generate a valid A4/Letter PDF document from editor HTML using PyMuPDF."""
     body = request.get_json(force=True) or {}
     title = str(body.get("title", "Research Paper")).strip() or "Research Paper"
     fmt = str(body.get("format", "IEEE")).upper()
     html_body = str(body.get("html", ""))
     options = body.get("options") if isinstance(body.get("options"), dict) else {}
+    layout_config = body.get("layout_config") if isinstance(body.get("layout_config"), dict) else None
 
     try:
-        pdf_bytes = _build_pdf_bytes(title, fmt, html_body, options)
+        pdf_bytes = _build_pdf_bytes(title, fmt, html_body, options, layout_config=layout_config)
         safe_name = sanitize_upload_filename(f"{title}.pdf")
         if not safe_name.endswith(".pdf"):
             safe_name += ".pdf"

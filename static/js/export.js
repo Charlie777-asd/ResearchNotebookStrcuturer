@@ -14,7 +14,17 @@ const EXPORT = (() => {
   }
 
   function getEditorHTML() {
+    if (window.EDITOR && typeof EDITOR.getCleanHTML === 'function') {
+      return EDITOR.getCleanHTML();
+    }
     return getEditorEl()?.innerHTML || '';
+  }
+
+  function getLayoutConfig() {
+    if (window.APP && typeof APP.getLayoutConfig === 'function') {
+      return APP.getLayoutConfig();
+    }
+    return null;
   }
 
   function getEditorText() {
@@ -50,7 +60,14 @@ const EXPORT = (() => {
   function getFilteredNodes() {
     const editor = getEditorEl();
     if (!editor) return [];
-    const nodes = Array.from(editor.childNodes);
+    const clone = editor.cloneNode(true);
+    clone.querySelectorAll('mark.find-highlight').forEach(mark => {
+      mark.replaceWith(document.createTextNode(mark.textContent || ''));
+    });
+    clone.querySelectorAll('.ui-only, .source-badge, button, .page-break-label').forEach(el => el.remove());
+    clone.normalize();
+
+    const nodes = Array.from(clone.childNodes);
     if (includeRefs()) return nodes;
 
     const out = [];
@@ -87,12 +104,13 @@ const EXPORT = (() => {
     const html = getEditorHTML();
     const format = getFormat();
     const options = getOptions();
+    const layout_config = getLayoutConfig();
 
     try {
       const resp = await fetch('/api/export/pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, format, html, options })
+        body: JSON.stringify({ title, format, html, options, layout_config })
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
@@ -214,12 +232,13 @@ const EXPORT = (() => {
     const html = getEditorHTML();
     const format = getFormat();
     const options = getOptions();
+    const layout_config = getLayoutConfig();
 
     try {
       const resp = await fetch('/api/export/docx', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, format, html, options })
+        body: JSON.stringify({ title, format, html, options, layout_config })
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
@@ -261,6 +280,7 @@ const EXPORT = (() => {
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
     const tag = node.tagName.toUpperCase();
+    if (tag === 'DIV' && node.classList?.contains('page-break')) return '---';
     if (tag === 'HR') return '---';
     if (tag === 'IMG') {
       const alt = node.getAttribute('alt') || 'Figure';
@@ -431,6 +451,7 @@ ${footerHtml}
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
     const tag = node.tagName.toUpperCase();
+    if (tag === 'DIV' && node.classList?.contains('page-break')) return '\\newpage';
     if (tag === 'HR') return '\\noindent\\rule{\\textwidth}{0.4pt}';
     if (tag === 'IMG') {
       const alt = escapeLatex(node.getAttribute('alt') || 'Research figure');

@@ -23,7 +23,8 @@ const EDITOR = (() => {
   ]);
   const ALLOWED_ATTRS = new Set([
     'href', 'src', 'alt', 'title', 'class', 'style',
-    'contenteditable', 'colspan', 'rowspan', 'target', 'rel'
+    'contenteditable', 'colspan', 'rowspan', 'target', 'rel',
+    'data-block-id', 'data-source', 'data-page', 'data-section', 'data-missing-section', 'data-section-id'
   ]);
 
   function sanitizeHtml(dirtyHtml) {
@@ -382,6 +383,159 @@ const EDITOR = (() => {
     showToast('✅ Code block inserted');
   }
 
+  // ── Typography, Colors, Spacing, Zoom, Hyperlinks, Page Break ─
+  function applyInlineStyleToSelection(styleProp, styleVal) {
+    const content = document.getElementById('editorContent');
+    if (!content) return false;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !content.contains(sel.anchorNode)) {
+      return false;
+    }
+    const range = sel.getRangeAt(0);
+    const span = document.createElement('span');
+    span.style[styleProp] = styleVal;
+    try {
+      range.surroundContents(span);
+    } catch {
+      const frag = range.extractContents();
+      span.appendChild(frag);
+      range.insertNode(span);
+    }
+    sel.removeAllRanges();
+    const newRange = document.createRange();
+    newRange.selectNodeContents(span);
+    sel.addRange(newRange);
+    pushUndoSnapshot();
+    if (window.VERSIONS) VERSIONS.markDirty();
+    return true;
+  }
+
+  function setFontFamily(font) {
+    if (!applyInlineStyleToSelection('fontFamily', font)) {
+      const page = document.getElementById('page1');
+      if (page) page.style.setProperty('--doc-font', font);
+    }
+  }
+
+  function setFontSize(size) {
+    if (!applyInlineStyleToSelection('fontSize', size)) {
+      const page = document.getElementById('page1');
+      if (page) page.style.setProperty('--doc-size', size);
+    }
+  }
+
+  function setTextColor(color) {
+    if (!applyInlineStyleToSelection('color', color)) {
+      format('foreColor', color);
+    }
+  }
+
+  function setHighlightColor(color) {
+    currentHighlightColor = color;
+    if (!applyInlineStyleToSelection('backgroundColor', color)) {
+      format('hiliteColor', color);
+    }
+  }
+
+  function setLineSpacing(val) {
+    const page = document.getElementById('page1');
+    if (page) page.style.setProperty('--doc-line-height', String(val));
+  }
+
+  function setZoom(zoomFactor) {
+    const wrap = document.getElementById('pageZoomWrap');
+    const z = Math.max(0.5, Math.min(2.0, Number(zoomFactor) || 1));
+    if (wrap) wrap.style.setProperty('--doc-zoom', String(z));
+    const sel = document.getElementById('zoomSelect');
+    if (sel) sel.value = String(z);
+  }
+
+  function insertHyperlink() {
+    saveSelection();
+    const selText = getSelectedText().trim();
+    const textInput = document.getElementById('linkTextInput');
+    const urlInput = document.getElementById('linkUrlInput');
+    if (textInput) textInput.value = selText || '';
+    if (urlInput) urlInput.value = 'https://';
+    document.getElementById('linkModal')?.classList.add('open');
+    setTimeout(() => (selText ? urlInput : textInput)?.focus(), 60);
+  }
+
+  function confirmInsertHyperlink() {
+    const text = document.getElementById('linkTextInput')?.value?.trim() || 'Link';
+    const url = document.getElementById('linkUrlInput')?.value?.trim() || '';
+    if (!/^https?:\/\/|^mailto:/i.test(url)) {
+      showToast('⚠️ Please enter a valid http://, https://, or mailto: URL', 'error');
+      return;
+    }
+    const html = `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>`;
+    restoreSelection();
+    format('insertHTML', html);
+    APP.closeModal('linkModal');
+    showToast('✅ Hyperlink inserted');
+  }
+
+  function insertPageBreak() {
+    const html = '<div class="page-break" contenteditable="false"><span class="page-break-label">Page Break</span></div><p><br></p>';
+    restoreSelection();
+    format('insertHTML', html);
+    pushUndoSnapshot();
+    showToast('✅ Page break inserted');
+  }
+
+  function applyLayoutConfig(cfg = {}) {
+    const page = document.getElementById('page1');
+    if (!page) return;
+    const p = cfg.page || {};
+    const t = cfg.typography || {};
+    const l = cfg.layout || {};
+    const hf = cfg.header_footer || {};
+    const margins = p.margins_mm || {};
+
+    const mmToPx = (mm) => `${Math.round(Number(mm) * 3.7795)}px`;
+    if (p.width_mm) page.style.setProperty('--page-width', mmToPx(p.width_mm));
+    if (p.height_mm) page.style.setProperty('--page-min-height', mmToPx(p.height_mm));
+    if (margins.top !== undefined) page.style.setProperty('--page-pad-top', mmToPx(margins.top));
+    if (margins.right !== undefined) page.style.setProperty('--page-pad-right', mmToPx(margins.right));
+    if (margins.bottom !== undefined) page.style.setProperty('--page-pad-bottom', mmToPx(margins.bottom));
+    if (margins.left !== undefined) page.style.setProperty('--page-pad-left', mmToPx(margins.left));
+
+    if (t.font_family) {
+      page.style.setProperty('--doc-font', t.font_family);
+      const fs = document.getElementById('fontFamilySelect');
+      if (fs) fs.value = t.font_family;
+    }
+    if (t.body_size_pt) {
+      page.style.setProperty('--doc-size', `${t.body_size_pt}pt`);
+      const fsz = document.getElementById('fontSizeSelect');
+      if (fsz) fsz.value = `${t.body_size_pt}pt`;
+    }
+    if (t.line_spacing) {
+      page.style.setProperty('--doc-line-height', String(t.line_spacing));
+      const ls = document.getElementById('lineSpacingSelect');
+      if (ls) ls.value = String(t.line_spacing);
+    }
+    if (t.paragraph_spacing_pt !== undefined) {
+      page.style.setProperty('--doc-para-spacing', `${t.paragraph_spacing_pt}pt`);
+    }
+    if (l.columns) {
+      page.style.setProperty('--doc-columns', String(l.columns));
+      page.style.setProperty('--doc-col-gap', mmToPx(l.column_gap_mm || 4.2));
+    }
+
+    const hdrBar = document.getElementById('pageHeaderBar');
+    const hdrLeft = document.getElementById('headerLeft');
+    const hdrRight = document.getElementById('headerRight');
+    const ftrLeft = document.getElementById('footerLeft');
+    const ftrCenter = document.getElementById('footerCenter');
+
+    if (hdrBar) hdrBar.style.display = hf.show_header === false ? 'none' : 'flex';
+    if (hdrLeft && hf.header_text !== undefined) hdrLeft.textContent = hf.header_text || 'ResearchAI Workspace';
+    if (hdrRight) hdrRight.textContent = `${p.size || 'A4'} · ${l.columns || 1}-col`;
+    if (ftrLeft && hf.footer_text !== undefined) ftrLeft.textContent = hf.footer_text || '';
+    if (ftrCenter) ftrCenter.style.display = hf.show_page_numbers === false ? 'none' : '';
+  }
+
   // ── Find & Replace (Safe DOM Text-Node Matching) ──────────────
   function toggleFindBar() {
     const bar = document.getElementById('findBar');
@@ -652,14 +806,17 @@ const EDITOR = (() => {
     return window.getSelection()?.toString() || '';
   }
 
-  // ── Word Count ───────────────────────────────────────────────
+  // ── Word & Character Count ───────────────────────────────────
   function updateWordCount() {
     const content = document.getElementById('editorContent');
     const el = document.getElementById('wordCount');
-    if (!content || !el) return;
-    const text = content.innerText || content.textContent || '';
-    const words = text.trim().split(/\s+/).filter(w => w.length > 0).length;
+    const charEl = document.getElementById('charCount');
+    if (!content || !el) return 0;
+    const text = getText();
+    const trimmed = text.trim();
+    const words = trimmed ? trimmed.split(/\s+/).filter(w => w.length > 0).length : 0;
     el.textContent = words.toLocaleString();
+    if (charEl) charEl.textContent = trimmed.length.toLocaleString();
     return words;
   }
 
@@ -770,9 +927,40 @@ const EDITOR = (() => {
     return document.getElementById('editorContent')?.innerHTML || '';
   }
 
+  /**
+   * Return clean publication HTML with editor-only highlights, page-break labels,
+   * UI controls, and internal source-mapping attributes stripped out.
+   */
+  function getCleanHTML() {
+    const content = document.getElementById('editorContent');
+    if (!content) return '';
+    const clone = content.cloneNode(true);
+
+    clone.querySelectorAll('mark.find-highlight').forEach(mark => {
+      mark.replaceWith(document.createTextNode(mark.textContent || ''));
+    });
+    clone.querySelectorAll('.ui-only, .source-badge, button').forEach(el => el.remove());
+    clone.querySelectorAll('.page-break').forEach(pb => {
+      pb.innerHTML = '';
+    });
+    clone.querySelectorAll('*').forEach(el => {
+      ['data-block-id', 'data-source', 'data-source-file', 'data-page', 'data-source-page', 'data-section', 'data-missing-section', 'data-section-id', 'contenteditable']
+        .forEach(attr => el.removeAttribute(attr));
+      el.classList?.remove('structured-block', 'trace-active');
+    });
+    clone.normalize();
+    return clone.innerHTML;
+  }
+
   function getText() {
     const content = document.getElementById('editorContent');
-    return content?.innerText || content?.textContent || '';
+    if (!content) return '';
+    if (!content.querySelector('.page-break')) {
+      return content.innerText || content.textContent || '';
+    }
+    const clone = content.cloneNode(true);
+    clone.querySelectorAll('.page-break').forEach(el => el.remove());
+    return clone.innerText || clone.textContent || '';
   }
 
   return {
@@ -780,6 +968,8 @@ const EDITOR = (() => {
     sanitizeHtml, markdownToHtml,
     format, setHeading, toggleHighlight, removeFormatting,
     increaseIndent, decreaseIndent,
+    setFontFamily, setFontSize, setTextColor, setHighlightColor, setLineSpacing, setZoom,
+    insertHyperlink, confirmInsertHyperlink, insertPageBreak, applyLayoutConfig,
     insertTable, confirmInsertTable,
     insertImage,
     insertEquation, confirmInsertEquation,
@@ -788,7 +978,7 @@ const EDITOR = (() => {
     findNext, findPrev, replaceOne, replaceAll,
     undo, redo,
     setContent, setRawHTML, setMarkdownContent, insertAiResult,
-    appendContent, getContent, getText,
+    appendContent, getContent, getCleanHTML, getText,
     updateWordCount, updateOutline,
     saveSelection, restoreSelection, clearSavedSelection, getSelectedText
   };

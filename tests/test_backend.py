@@ -319,30 +319,138 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertEqual(a.status_code, 502)
         self.assertIn("Invalid GEMINI_API_KEY", a.get_json()["error"])
 
+    def test_templates_library_returns_all_10_deterministic_templates(self):
+        resp = self.client.get("/api/templates")
+        self.assertEqual(resp.status_code, 200)
+        templates = resp.get_json()["templates"]
+        self.assertEqual(len(templates), 10)
+        expected_ids = {
+            "ieee", "apa", "acm", "general", "literature_review",
+            "technical_report", "university_report", "thesis", "case_study", "custom_blank",
+        }
+        self.assertEqual({t["id"] for t in templates}, expected_ids)
+        for t in templates:
+            for key in ("sections", "page", "typography", "layout", "header_footer", "citation_style", "compliance_note"):
+                self.assertIn(key, t)
+
+    def test_removed_generate_endpoints_return_404(self):
+        self.assertEqual(self.client.post("/api/generate", json={"text": "x"}).status_code, 404)
+        self.assertEqual(self.client.post("/api/generate-section", json={"section": "abstract"}).status_code, 404)
+
     @patch("server.HTTP_SESSION.get")
     @patch("server.HTTP_SESSION.post")
-    def test_generate_sse_streams_and_enforces_anti_fabrication_prompt(self, mock_post, mock_get):
-        mock_get.return_value = MagicMock(status_code=200, json=lambda: {"models": [{"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]}]})
+    def test_structure_research_preserves_verbatim_blocks_batches_and_flags_missing(self, mock_post, mock_get):
+        mock_get.return_value = MagicMock(
+            status_code=200,
+            json=lambda: {"models": [{"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]}]},
+        )
         mock_get.return_value.raise_for_status = lambda: None
 
-        sse_lines = [
-            b'data: {"candidates":[{"content":{"parts":[{"text":"# Title\\n\\n"}]},"finishReason":""}]}',
-            b'data: {"candidates":[{"content":{"parts":[{"text":"## Abstract\\nSummary [MISSING: Citation]."}]},"finishReason":"STOP"}]}',
-        ]
-        stream_resp = MagicMock(status_code=200)
-        stream_resp.raise_for_status = lambda: None
-        stream_resp.iter_lines = lambda: iter(sse_lines)
-        mock_post.return_value = stream_resp
+        verbatim_1 = "Crystal nucleation rate measured exactly at 4.52 mg/min under 28C thermal bath."
+        verbatim_2 = "Secondary observation kept unassigned for user review."
+        verbatim_3 = "Table comparison showed 12% lower variance across 10 trials."
 
-        resp = self.client.post("/api/generate", json={"text": "Raw observation: growth 1.2 mg/min", "format": "IEEE"})
+        def fake_gemini(*_args, **_kwargs):
+            return MagicMock(
+                status_code=200,
+                headers={},
+                json=lambda: {
+                    "candidates": [{
+                        "content": {
+                            "parts": [{
+                                "text": json.dumps({
+                                    "assignments": [
+                                        {"block_id": "B1", "section_ids": ["introduction", "results"], "confidence": 92, "reason": "Intro & result observation"},
+                                        {"block_id": "B2", "section_ids": [], "confidence": 10, "reason": "General side note"},
+                                        {"block_id": "B3", "section_ids": ["results"], "confidence": 95, "reason": "Empirical variance table"},
+                                    ]
+                                })
+                            }]
+                        }
+                    }]
+                },
+            )
+
+        mock_post.side_effect = fake_gemini
+        combined = f"{verbatim_1}\n\n{verbatim_2}\n\n{verbatim_3}"
+        resp = self.client.post("/api/structure-research", json={"template_id": "ieee", "title": "Crystal Growth Study", "text": combined})
         self.assertEqual(resp.status_code, 200)
-        raw_sse = resp.get_data(as_text=True)
-        self.assertIn("## Abstract", raw_sse)
-        self.assertIn('"done": true', raw_sse)
+        body = resp.get_json()
+        self.assertEqual(body["template_id"], "ieee")
+        self.assertEqual(body["title"], "Crystal Growth Study")
+        self.assertIn(verbatim_1, body["assembled_html"])
+        self.assertIn(verbatim_3, body["assembled_html"])
+        self.assertNotIn("Fabricated finding", body["assembled_html"])
+        self.assertIn("B2", body["unassigned_ids"])
+        self.assertTrue(any(d["block_id"] == "B1" for d in body["duplicates"]))
+        self.assertTrue(any(m["id"] == "methodology" for m in body["missing_sections"]))
+        self.assertIn("[MISSING:", body["assembled_html"])
 
-        sent_prompt = mock_post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
-        self.assertIn("NEVER fabricate citations", sent_prompt)
-        self.assertIn("[MISSING:", sent_prompt)
+        # Multi-batch classification check (> MAX_BATCH_BLOCKS = 50)
+        mock_post.reset_mock()
+        many_paras = "\n\n".join(f"Paragraph {i}: Unique measured observation {i} in experiment." for i in range(60))
+        resp_multi = self.client.post("/api/structure-research", json={"template_id": "general", "text": many_paras})
+        self.assertEqual(resp_multi.status_code, 200)
+        body_multi = resp_multi.get_json()
+        self.assertGreaterEqual(body_multi["batch_count"], 2)
+        self.assertGreaterEqual(mock_post.call_count, 2)
+
+    @patch("server.HTTP_SESSION.post", side_effect=AssertionError("assemble-document must not call AI"))
+    def test_assemble_document_zero_ai_reassembly(self, _mock_post):
+        blocks = [
+            {"id": "b1", "text": "Original hypothesis verbatim.", "source_file": "notes.txt", "page": 1, "index": 0},
+            {"id": "b2", "text": "Unmapped extra detail.", "source_file": "notes.txt", "page": 2, "index": 1},
+        ]
+        resp = self.client.post(
+            "/api/assemble-document",
+            json={"template_id": "apa", "title": "Manual Mapping", "blocks": blocks, "assignments": {"introduction": ["b1"]}},
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        self.assertIn("Original hypothesis verbatim.", data["assembled_html"])
+        self.assertEqual(data["unassigned_ids"], ["b2"])
+
+    def test_import_document_mode_c_docx_pdf_md_and_doc_rejection(self):
+        docx_bytes = make_docx_bytes(
+            ["1. Introduction", "Original author sentence kept verbatim."],
+            [["Param", "Val"], ["Alpha", "0.05"]],
+        )
+        r_docx = self.client.post(
+            "/api/import-document",
+            data={"file": (io.BytesIO(docx_bytes), "existing_paper.docx")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_docx.status_code, 200)
+        d_docx = r_docx.get_json()
+        self.assertIn("Original author sentence kept verbatim.", d_docx["html"])
+        self.assertIn("Alpha", d_docx["html"])
+
+        pdf_bytes = make_pdf_bytes("PDF paragraph one preserved.")
+        r_pdf = self.client.post(
+            "/api/import-document",
+            data={"file": (io.BytesIO(pdf_bytes), "paper.pdf")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_pdf.status_code, 200)
+        d_pdf = r_pdf.get_json()
+        self.assertIn("PDF paragraph one preserved.", d_pdf["html"])
+        self.assertTrue(any("PDF" in w for w in d_pdf["warnings"]))
+
+        r_md = self.client.post(
+            "/api/import-document",
+            data={"file": (io.BytesIO(b"# Custom Study\n\nVerbatim markdown body."), "notes.md")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_md.status_code, 200)
+        self.assertEqual(r_md.get_json()["title"], "Custom Study")
+
+        r_doc = self.client.post(
+            "/api/import-document",
+            data={"file": (io.BytesIO(b"old binary"), "legacy.doc")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_doc.status_code, 400)
+        self.assertIn("Legacy .doc", r_doc.get_json()["error"])
 
     # ── Genuine DOCX & PDF Export Verification ───────────────────────────
     def test_export_docx_and_pdf_with_options(self):
@@ -432,6 +540,63 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertIn("Rate", pdf_text)
         self.assertIn("Page 1 of", pdf_text)
         self.assertNotIn("alert('xss')", pdf_text)
+
+    def test_export_docx_and_pdf_strips_ui_markers_and_applies_template_layout(self):
+        dirty_html = """
+        <h1>1. Overview</h1>
+        <p class="structured-block" data-block-id="src1_p1_b1" data-source-file="notes.txt">Measured <mark class="find-highlight">accuracy</mark> was 94.2%.</p>
+        <div class="page-break"><span class="page-break-label">Page Break</span></div>
+        <button type="button">Internal Button</button>
+        <h2>2. Discussion</h2>
+        <p>Follow-up observation preserved.</p>
+        """
+        layout_cfg = {
+            "page": {"size": "Letter", "width_mm": 215.9, "height_mm": 279.4, "margins_mm": {"top": 19, "right": 19, "bottom": 19, "left": 19}},
+            "typography": {"font_family": "Times New Roman, serif", "body_size_pt": 10, "line_spacing": 1.15},
+            "layout": {"columns": 2, "column_gap_mm": 6.35, "paragraph_spacing_pt": 4},
+            "header_footer": {"show_header": True, "show_page_numbers": True, "header_text": "IEEE Two-Col Draft", "footer_text": "Confidential"},
+        }
+        r_docx = self.client.post(
+            "/api/export/docx",
+            json={
+                "title": "Two-Col Study",
+                "format": "IEEE",
+                "html": dirty_html,
+                "layout_config": layout_cfg,
+                "options": {"include_toc": False, "include_refs": True, "include_page_nums": True, "include_header_footer": True},
+            },
+        )
+        self.assertEqual(r_docx.status_code, 200)
+        doc = DocxDocument(io.BytesIO(r_docx.data))
+        body_text = "\n".join(p.text for p in doc.paragraphs)
+        self.assertIn("Measured accuracy was 94.2%.", body_text)
+        self.assertIn("Follow-up observation preserved.", body_text)
+        self.assertNotIn("Internal Button", body_text)
+        self.assertNotIn("Page Break", body_text)
+        cols_xml = doc.sections[-1]._sectPr.xml
+        self.assertIn('w:num="2"', cols_xml)
+        self.assertIn("IEEE Two-Col Draft", doc.sections[0].header.paragraphs[0].text)
+
+        r_pdf = self.client.post(
+            "/api/export/pdf",
+            json={
+                "title": "Two-Col PDF",
+                "format": "IEEE",
+                "html": dirty_html,
+                "layout_config": layout_cfg,
+                "options": {"include_toc": False, "include_refs": True, "include_page_nums": True, "include_header_footer": True},
+            },
+        )
+        self.assertEqual(r_pdf.status_code, 200)
+        pdf = fitz.open(stream=r_pdf.data, filetype="pdf")
+        pdf_text = "\n".join(p.get_text() for p in pdf)
+        page_rect = pdf[0].rect
+        pdf.close()
+        self.assertIn("Measured accuracy was 94.2%.", pdf_text)
+        self.assertNotIn("Internal Button", pdf_text)
+        self.assertNotIn("Page Break", pdf_text)
+        # US Letter width ~612pt (< 615pt), height ~792pt
+        self.assertAlmostEqual(page_rect.width, 612, delta=5)
 
 
 if __name__ == "__main__":

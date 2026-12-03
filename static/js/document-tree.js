@@ -142,22 +142,65 @@ const TREE = (() => {
     return node;
   }
 
-  function scrollToSection(sectionId, nodeEl) {
-    // Update active state
+  function renderTemplateSections(template, assignments = {}) {
+    const container = document.getElementById('structureTree');
+    const compEl = document.getElementById('structureCompletion');
+    if (!container || !template) return;
+    container.innerHTML = '';
+
+    const sections = template.sections || [];
+    const filled = sections.filter(s => (assignments[s.id] || []).length > 0).length;
+    const pct = sections.length ? Math.round((filled / sections.length) * 100) : 0;
+    if (compEl) compEl.textContent = `${filled}/${sections.length} (${pct}%)`;
+
+    sections.forEach(sec => {
+      const count = (assignments[sec.id] || []).length;
+      const present = count > 0;
+      const node = document.createElement('div');
+      node.className = `tree-node ${present ? 'present' : 'missing'}`;
+      node.setAttribute('role', 'treeitem');
+      node.dataset.sectionId = sec.id;
+      node.title = sec.description || sec.label;
+
+      const dot = document.createElement('span');
+      dot.className = `tree-node-indicator ${present ? 'present' : (sec.required ? 'missing' : 'partial')}`;
+
+      const lbl = document.createElement('span');
+      lbl.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      lbl.textContent = sec.label;
+
+      const badge = document.createElement('span');
+      badge.className = 'tree-node-pct';
+      badge.textContent = present ? `${count} blk` : (sec.required ? 'Req' : 'Opt');
+
+      node.appendChild(dot);
+      node.appendChild(lbl);
+      node.appendChild(badge);
+      node.onclick = () => scrollToSection(sec.id, node, sec.label);
+      container.appendChild(node);
+    });
+  }
+
+  function scrollToSection(sectionId, nodeEl, label = '') {
     document.querySelectorAll('.tree-node').forEach(n => n.classList.remove('active'));
     if (nodeEl) nodeEl.classList.add('active');
     activeSection = sectionId;
 
-    // Find heading in editor
     const editor = document.getElementById('editorContent');
     if (!editor) return;
+    const byAttr = editor.querySelector(`[data-section-id="${sectionId}"]`);
+    if (byAttr) {
+      byAttr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     const headings = editor.querySelectorAll('h1, h2, h3, h4');
+    const targetName = (label || sectionId.replace(/_/g, ' ')).toLowerCase();
     for (const h of headings) {
-      if (h.textContent.toLowerCase().includes(sectionId.replace(/_/g, ' ')) ||
-          h.textContent.toLowerCase().includes(sectionId.replace(/_review/i, ' Review'))) {
+      if (h.textContent.toLowerCase().includes(targetName) ||
+          h.textContent.toLowerCase().includes(sectionId.replace(/_/g, ' '))) {
         h.scrollIntoView({ behavior: 'smooth', block: 'center' });
         h.style.background = 'var(--col-highlight)';
-        setTimeout(() => { h.style.background = ''; }, 2000);
+        setTimeout(() => { h.style.background = ''; }, 1800);
         return;
       }
     }
@@ -180,6 +223,6 @@ const TREE = (() => {
   function getSections() { return SECTIONS; }
   function getAnalysis() { return analysisData; }
 
-  return { render, renderDefault, getSections, getAnalysis, scrollToSection };
+  return { render, renderDefault, renderTemplateSections, getSections, getAnalysis, scrollToSection };
 })();
 window.TREE = TREE;

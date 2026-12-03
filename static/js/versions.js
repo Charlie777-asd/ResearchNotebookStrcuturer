@@ -35,6 +35,8 @@ const VERSIONS = (() => {
         name: 'Autosave',
         docName,
         content,
+        templateId: (window.APP && APP.getActiveTemplateId) ? APP.getActiveTemplateId() : 'general',
+        layoutConfig: (window.APP && APP.getLayoutConfig) ? APP.getLayoutConfig() : null,
         format: document.getElementById('formatSelect')?.value || 'ieee',
         timestamp: Date.now(),
         wordCount: EDITOR.updateWordCount()
@@ -56,6 +58,9 @@ const VERSIONS = (() => {
       if (docName && snap.docName) docName.textContent = snap.docName;
       const sel = document.getElementById('formatSelect');
       if (sel && snap.format) sel.value = snap.format;
+      if (snap.layoutConfig && window.APP && APP.applyLayoutConfig) {
+        APP.applyLayoutConfig(snap.layoutConfig, snap.templateId);
+      }
       dirty = false;
       updateSaveIndicator('saved');
       return true;
@@ -93,6 +98,8 @@ const VERSIONS = (() => {
       content,
       timestamp: Date.now(),
       wordCount: EDITOR.updateWordCount(),
+      templateId: (window.APP && APP.getActiveTemplateId) ? APP.getActiveTemplateId() : 'general',
+      layoutConfig: (window.APP && APP.getLayoutConfig) ? APP.getLayoutConfig() : null,
       format: document.getElementById('formatSelect')?.value || 'ieee'
     };
     versions.unshift(version);
@@ -115,6 +122,9 @@ const VERSIONS = (() => {
     if (version.format) {
       const sel = document.getElementById('formatSelect');
       if (sel) sel.value = version.format;
+    }
+    if (version.layoutConfig && window.APP && APP.applyLayoutConfig) {
+      APP.applyLayoutConfig(version.layoutConfig, version.templateId);
     }
     autosave();
     showToast(`✅ Restored: ${version.name}`, 'success');
