@@ -1,0 +1,10 @@
+[DEMONSTRATION SAMPLE DATA — Continuous River Water Quality Sensor Trial]
+
+1. Problem Motivation: Seasonal agricultural runoff introduces sudden turbidity and dissolved oxygen drops into municipal intake tributaries, creating treatment delays when grab samples are tested only weekly.
+
+2. Sampling Procedure: Triplicate optical turbidity probes and galvanic dissolved oxygen sensors were calibrated at 20C using 10 NTU formazin standard and submerged 0.6 m below the river surface at three bridge stations.
+
+3. Field Readings: Station A recorded mean turbidity of 18.4 NTU and dissolved oxygen of 6.9 mg/L; downstream Station C spiked to 64.2 NTU and dropped to 4.1 mg/L after heavy rainfall on Day 6.
+
+[1] World Health Organization, 'Guidelines for Drinking-Water Quality,' 4th ed., Geneva, 2022.
+[2] P. Rao et al., 'In-Situ Optical Turbidity Calibration,' Environmental Monitoring, vol. 14, 2024.

@@ -1,0 +1,16 @@
+[DEMONSTRATION SAMPLE DATA — Smart Parking System Using Ultrasonic Sensors]
+
+Abstract: This study presents an IoT-enabled smart parking monitoring prototype using HC-SR04 ultrasonic range sensors and ESP32 microcontrollers to report bay occupancy with 96.4% detection accuracy.
+
+Introduction: Urban commuters spend significant time searching for open parking spaces, contributing to avoidable traffic congestion and fuel consumption. Reliable slot-level sensing can guide drivers directly to available bays.
+
+Methodology: Each parking bay overhead bracket houses an HC-SR04 ultrasonic sensor wired to an ESP32 Wi-Fi microcontroller. Distance echoes sampled every 2 seconds trigger occupied status whenever ceiling-to-object clearance drops below 180 cm, publishing state updates over MQTT.
+
+Experimental Setup: We deployed 12 sensor nodes in a covered garage testbed over 14 consecutive days under daytime lighting and evening low-temperature conditions (14C to 29C).
+
+Results: Across 1,450 logged vehicle entry and exit events, the prototype achieved 96.4% precision, 95.8% recall, and an average notification latency of 380 ms from bumper entry to dashboard update.
+
+Conclusion: In conclusion, low-cost ultrasonic nodes reliably detect indoor parking occupancy in real time. Future work will evaluate waterproof IP67 enclosures for outdoor lots.
+
+[1] R. Gupta and L. Chen, 'Low-Power Parking Occupancy Detection,' IEEE Sensors Journal, vol. 21, pp. 412-420, 2023.
+[2] M. Al-Mansoor, 'MQTT Telemetry Patterns in Smart Cities,' Journal of Urban Computing, 2024.

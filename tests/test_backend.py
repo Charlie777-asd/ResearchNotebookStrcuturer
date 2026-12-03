@@ -373,7 +373,7 @@ class BackendRegressionTests(unittest.TestCase):
 
         mock_post.side_effect = fake_gemini
         combined = f"{verbatim_1}\n\n{verbatim_2}\n\n{verbatim_3}"
-        resp = self.client.post("/api/structure-research", json={"template_id": "ieee", "title": "Crystal Growth Study", "text": combined})
+        resp = self.client.post("/api/structure-research", json={"mode": "smart", "template_id": "ieee", "title": "Crystal Growth Study", "text": combined})
         self.assertEqual(resp.status_code, 200)
         body = resp.get_json()
         self.assertEqual(body["template_id"], "ieee")
@@ -389,7 +389,7 @@ class BackendRegressionTests(unittest.TestCase):
         # Multi-batch classification check (> MAX_BATCH_BLOCKS = 50)
         mock_post.reset_mock()
         many_paras = "\n\n".join(f"Paragraph {i}: Unique measured observation {i} in experiment." for i in range(60))
-        resp_multi = self.client.post("/api/structure-research", json={"template_id": "general", "text": many_paras})
+        resp_multi = self.client.post("/api/structure-research", json={"mode": "smart", "template_id": "general", "text": many_paras})
         self.assertEqual(resp_multi.status_code, 200)
         body_multi = resp_multi.get_json()
         self.assertGreaterEqual(body_multi["batch_count"], 2)
@@ -597,6 +597,155 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertNotIn("Page Break", pdf_text)
         # US Letter width ~612pt (< 615pt), height ~792pt
         self.assertAlmostEqual(page_rect.width, 612, delta=5)
+
+    @patch("server.HTTP_SESSION.post", side_effect=AssertionError("AI must not be called when using Native/Manual modes or exports"))
+    def test_native_and_manual_modes_work_without_gemini_api_key(self, _mock_post):
+        server.GEMINI_API_KEY = ""
+
+        # Default mode is "native" and works without API key
+        r_native = self.client.post(
+            "/api/structure-research",
+            json={
+                "template_id": "ieee",
+                "title": "Offline Native Study",
+                "text": "Abstract: We present an offline sensor prototype achieving 94.1% precision.\n\nMethodology: Data was sampled at 10 Hz across 5 nodes.",
+            },
+        )
+        self.assertEqual(r_native.status_code, 200)
+        d_native = r_native.get_json()
+        self.assertEqual(d_native["mode_used"], "native")
+        self.assertTrue(d_native["all_blocks_accounted"])
+        self.assertIn("94.1% precision", d_native["assembled_html"])
+
+        # Manual mode puts all blocks into unassigned without calling AI
+        r_manual = self.client.post(
+            "/api/structure-research",
+            json={
+                "mode": "manual",
+                "template_id": "apa",
+                "text": "First paragraph preserved.\n\nSecond paragraph preserved.",
+            },
+        )
+        self.assertEqual(r_manual.status_code, 200)
+        d_manual = r_manual.get_json()
+        self.assertEqual(d_manual["mode_used"], "manual")
+        self.assertEqual(len(d_manual["unassigned_ids"]), 2)
+        self.assertTrue(d_manual["all_blocks_accounted"])
+
+        # Smart mode explicitly fails cleanly when API key is missing
+        r_smart = self.client.post(
+            "/api/structure-research",
+            json={"mode": "smart", "template_id": "ieee", "text": "Paragraph."},
+        )
+        self.assertEqual(r_smart.status_code, 503)
+
+    def test_native_engine_5_sample_accuracy_ambiguity_and_zero_loss(self):
+        total, exact = 0, 0
+        for sid in ("smart_parking", "student_performance", "water_quality", "literature_review", "technical_report"):
+            r_sample = self.client.get(f"/api/samples/{sid}")
+            self.assertEqual(r_sample.status_code, 200)
+            s_data = r_sample.get_json()
+            tpl_id = s_data["sample"]["template_id"]
+            expected = s_data["expected_mappings"]
+
+            r_struct = self.client.post(
+                "/api/structure-research",
+                json={
+                    "mode": "native",
+                    "template_id": tpl_id,
+                    "session_id": s_data["session_id"],
+                    "session_token": s_data["session_token"],
+                    "title": s_data["sample"]["title"],
+                },
+            )
+            self.assertEqual(r_struct.status_code, 200)
+            body = r_struct.get_json()
+            self.assertTrue(body["all_blocks_accounted"])
+
+            # Verify every block text appears verbatim in either assembled_html or unassigned blocks
+            for blk in body["blocks"]:
+                self.assertIn("position", blk)
+                self.assertIn("detected_heading", blk)
+                self.assertIn("candidate_sections", blk)
+                self.assertIn("classification_score", blk)
+                bid = blk["id"]
+                info = body["block_map"][bid]
+                got = info["section_ids"][0] if info["section_ids"] else info["status"]
+                total += 1
+                if got == expected.get(bid):
+                    exact += 1
+
+        accuracy = exact / max(1, total)
+        self.assertGreaterEqual(accuracy, 0.85, f"Expected >= 85% native accuracy, got {exact}/{total}")
+
+        # Verify irrelevant/ambiguous note routes to unassigned panel rather than hallucinating placement
+        r_ambig = self.client.post(
+            "/api/structure-research",
+            json={
+                "mode": "native",
+                "template_id": "ieee",
+                "text": "Coffee break is scheduled at 3:15 PM beside the lobby stairs near Hall C.",
+            },
+        )
+        self.assertEqual(r_ambig.status_code, 200)
+        d_ambig = r_ambig.get_json()
+        self.assertEqual(len(d_ambig["unassigned_ids"]), 1)
+
+    def test_samples_catalog_extract_blocks_and_format_downloads(self):
+        r_cat = self.client.get("/api/samples")
+        self.assertEqual(r_cat.status_code, 200)
+        samples = r_cat.get_json()["samples"]
+        self.assertEqual(len(samples), 5)
+
+        for fmt in ("txt", "docx", "pdf"):
+            with self.client.get(f"/api/samples/smart_parking?download=1&format={fmt}") as r_dl:
+                self.assertEqual(r_dl.status_code, 200)
+                self.assertGreater(len(r_dl.data), 100)
+
+        r_ext = self.client.post("/api/extract-blocks", json={"text": "Method: Step one.\n\nResults: 42.5 ms latency."})
+        self.assertEqual(r_ext.status_code, 200)
+        self.assertEqual(r_ext.get_json()["block_count"], 2)
+
+    def test_export_orientation_landscape_rtf_and_import_roundtrip(self):
+        html = "<h1>Landscape Bench</h1><p>Sensor latency dropped by <strong>45%</strong> cleanly.</p>"
+        landscape_cfg = {
+            "page": {"size": "A4", "orientation": "landscape", "width_mm": 210, "height_mm": 297, "margins_mm": {"top": 20, "right": 20, "bottom": 20, "left": 20}},
+            "layout": {"columns": 1},
+            "header_footer": {"show_header": True, "show_page_numbers": True},
+        }
+        r_docx = self.client.post("/api/export/docx", json={"title": "Landscape Study", "html": html, "layout_config": landscape_cfg})
+        self.assertEqual(r_docx.status_code, 200)
+        doc = DocxDocument(io.BytesIO(r_docx.data))
+        self.assertGreater(doc.sections[0].page_width, doc.sections[0].page_height)
+
+        # Round-trip DOCX back into /api/import-document
+        r_re_docx = self.client.post(
+            "/api/import-document",
+            data={"file": (io.BytesIO(r_docx.data), "roundtrip.docx")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_re_docx.status_code, 200)
+        self.assertIn("Sensor latency dropped by", r_re_docx.get_json()["html"])
+
+        r_pdf = self.client.post("/api/export/pdf", json={"title": "Landscape PDF", "html": html, "layout_config": landscape_cfg})
+        self.assertEqual(r_pdf.status_code, 200)
+        pdf = fitz.open(stream=r_pdf.data, filetype="pdf")
+        self.assertGreater(pdf[0].rect.width, pdf[0].rect.height)
+        pdf.close()
+
+        # Round-trip PDF back into /api/import-document
+        r_re_pdf = self.client.post(
+            "/api/import-document",
+            data={"file": (io.BytesIO(r_pdf.data), "roundtrip.pdf")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_re_pdf.status_code, 200)
+        self.assertIn("Sensor latency dropped", r_re_pdf.get_json()["text"])
+
+        # RTF Export
+        r_rtf = self.client.post("/api/export/rtf", json={"title": "RTF Export", "html": html})
+        self.assertEqual(r_rtf.status_code, 200)
+        self.assertTrue(r_rtf.data.startswith(b"{\\rtf1"))
 
 
 if __name__ == "__main__":

@@ -17,7 +17,14 @@ import requests as req_lib
 import urllib3.util.connection as urllib3_cn
 
 from templates_library import list_templates, get_template
-from structuring_engine import extract_source_blocks, classify_source_blocks, assemble_structured_document
+from native_classifier import classify_source_blocks_native
+from samples_library import list_samples, get_sample, get_sample_file_path
+from structuring_engine import (
+    extract_source_blocks,
+    classify_source_blocks,
+    classify_source_blocks_manual,
+    assemble_structured_document,
+)
 
 # ── Load .env ────────────────────────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1039,19 +1046,64 @@ Return ONLY valid JSON. No markdown, no explanation."""
         return jsonify({"error": "Document analysis failed"}), 500
 
 
+@app.route("/api/extract-blocks", methods=["POST"])
+def extract_blocks_route():
+    """
+    Deterministic block extraction (Step 2 of guided workflow) without running
+    any classifier or calling Gemini.
+    """
+    body = request.get_json(force=True) or {}
+    session_id = body.get("session_id")
+    session_data = None
+    if session_id:
+        token = (
+            request.headers.get("X-Session-Token")
+            or body.get("session_token")
+            or request.cookies.get("researchai_session_token")
+        )
+        session_data, err = SESSIONS.get(session_id, token)
+        if err:
+            status = 403 if "Unauthorized" in err else 404
+            return jsonify({"error": err}), status
+
+    raw_text = str(body.get("text") or "").strip()
+    sources = body.get("sources") if isinstance(body.get("sources"), list) else None
+    if session_data and not raw_text and not sources:
+        blocks = session_data.get("blocks") or extract_source_blocks(
+            sources=session_data.get("sources"),
+            raw_text=session_data.get("text", ""),
+        )
+    else:
+        blocks = extract_source_blocks(sources=sources, raw_text=raw_text)
+
+    if not blocks:
+        return jsonify({"error": "No extractable content provided."}), 400
+
+    return jsonify({
+        "blocks": blocks,
+        "block_count": len(blocks),
+        "total_words": sum(b.get("word_count", 0) for b in blocks),
+        "total_chars": sum(b.get("char_count", 0) for b in blocks),
+    })
+
+
 @app.route("/api/structure-research", methods=["POST"])
 def structure_research():
     """
-    Source-preserving research structuring engine:
-    1. Extracts or reuses identifiable source blocks (filename, page, verbatim text).
-    2. Classifies block IDs into selected deterministic template sections via batched Gemini JSON.
-    3. Validates all returned IDs and assembles the document strictly from original content.
+    Source-preserving research structuring engine supporting 3 modes:
+      - "native" (default): AI-independent Python NLP/TF-IDF/heading classifier
+      - "smart": explicit opt-in Gemini block-ID classification
+      - "manual": leaves all blocks in unassigned panel for manual placement
     """
     body = request.get_json(force=True) or {}
     template_id = str(body.get("template_id", "general")).strip()
     template = get_template(template_id)
     if not template:
         return jsonify({"error": f"Unknown template '{template_id}'"}), 400
+
+    mode = str(body.get("mode", "native")).strip().lower()
+    if mode not in ("native", "smart", "manual"):
+        return jsonify({"error": f"Unsupported structuring mode '{mode}'. Use 'native', 'smart', or 'manual'."}), 400
 
     title = str(body.get("title", "")).strip() or None
     session_id = body.get("session_id")
@@ -1081,8 +1133,16 @@ def structure_research():
     if not blocks:
         return jsonify({"error": "No source content provided to structure."}), 400
 
+    t0 = time.perf_counter()
     try:
-        mapping_result = classify_source_blocks(blocks, template, call_gemini)
+        if mode == "native":
+            mapping_result = classify_source_blocks_native(blocks, template)
+        elif mode == "manual":
+            mapping_result = classify_source_blocks_manual(blocks, template)
+        else:
+            mapping_result = classify_source_blocks(blocks, template, call_gemini)
+
+        mapping_result["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
         assembled = assemble_structured_document(template, blocks, mapping_result, title=title)
         return jsonify(assembled)
     except GeminiAPIError as e:
@@ -1765,10 +1825,18 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict, layou
     nodes = _filter_reference_nodes(parser.root.children, include_refs=include_refs)
     doc = DocxDocument()
 
-    # Apply page geometry, margins, font, spacing, and columns
+    # Apply page geometry, orientation, margins, font, spacing, and columns
+    from docx.enum.section import WD_ORIENT
     section = doc.sections[0]
     width_mm = float(page_cfg.get("width_mm") or 210.0)
     height_mm = float(page_cfg.get("height_mm") or 297.0)
+    orientation = str(page_cfg.get("orientation") or "portrait").strip().lower()
+    if orientation == "landscape":
+        if width_mm < height_mm:
+            width_mm, height_mm = height_mm, width_mm
+        section.orientation = WD_ORIENT.LANDSCAPE
+    else:
+        section.orientation = WD_ORIENT.PORTRAIT
     section.page_width = Mm(width_mm)
     section.page_height = Mm(height_mm)
     margins = page_cfg.get("margins_mm") or {}
@@ -2054,8 +2122,13 @@ def _build_pdf_bytes(title: str, fmt: str, html_body: str, options: dict, layout
 </body></html>"""
 
     mm_to_pt = 72.0 / 25.4
-    pw = float(page_cfg.get("width_mm") or 210.0) * mm_to_pt
-    ph = float(page_cfg.get("height_mm") or 297.0) * mm_to_pt
+    raw_w = float(page_cfg.get("width_mm") or 210.0)
+    raw_h = float(page_cfg.get("height_mm") or 297.0)
+    orientation = str(page_cfg.get("orientation") or "portrait").strip().lower()
+    if orientation == "landscape" and raw_w < raw_h:
+        raw_w, raw_h = raw_h, raw_w
+    pw = raw_w * mm_to_pt
+    ph = raw_h * mm_to_pt
     margins = page_cfg.get("margins_mm") or {}
     m_top = max(44.0 if include_hdr_ftr else 36.0, float(margins.get("top") or 20.0) * mm_to_pt)
     m_bottom = max(44.0 if (include_hdr_ftr or include_page_nums) else 36.0, float(margins.get("bottom") or 20.0) * mm_to_pt)
@@ -2121,6 +2194,178 @@ def _build_pdf_bytes(title: str, fmt: str, html_body: str, options: dict, layout
         return out_bio.getvalue()
 
     return bio.getvalue()
+
+
+@app.route("/api/samples", methods=["GET"])
+def api_list_samples():
+    """List the 5 built-in demonstration sample research datasets."""
+    return jsonify({"samples": list_samples()})
+
+
+@app.route("/api/samples/<sample_id>", methods=["GET"])
+def api_get_sample(sample_id):
+    """
+    Return a built-in demonstration sample either as:
+      - File download (?download=1&format=txt|docx|pdf)
+      - JSON payload with extracted blocks, source files, and expected mappings
+    """
+    sample = get_sample(sample_id)
+    if not sample:
+        return jsonify({"error": f"Unknown sample '{sample_id}'"}), 404
+
+    download = request.args.get("download", "").lower() in ("1", "true", "yes")
+    fmt = (request.args.get("format") or "txt").strip().lower()
+    if download:
+        path = get_sample_file_path(sample_id, fmt)
+        if not path:
+            return jsonify({"error": f"Sample file not available in format '{fmt}'"}), 404
+        return send_file(path, as_attachment=True, download_name=f"{sample_id}_sample.{fmt}")
+
+    # Load from disk if format=docx|pdf requested, or directly from structured sources
+    sources_for_blocks = []
+    if fmt in ("docx", "pdf"):
+        path = get_sample_file_path(sample_id, fmt)
+        if path:
+            with open(path, "rb") as fh:
+                res = extract_text_from_file(fh.read(), f"{sample_id}_sample.{fmt}")
+            sources_for_blocks.append({
+                "filename": f"{sample_id}_sample.{fmt}",
+                "text": res.get("text", ""),
+                "pages_list": res.get("pages_list"),
+            })
+            merged_text = res.get("text", "")
+            expected_mappings = {}
+    if not sources_for_blocks:
+        merged_chunks = []
+        expected_mappings = {}
+        sources_meta = []
+        idx = 1
+        for s_idx, src in enumerate(sample["sources"], start=1):
+            src_txt = "\n\n".join(p["text"] for p in src["paragraphs"])
+            sources_for_blocks.append({"filename": src["filename"], "text": src_txt, "pages_list": [{"page": 1, "text": src_txt}]})
+            merged_chunks.append(f"=== SOURCE {s_idx}: {src['filename']} (1 pages) ===\n{src_txt}\n=== END SOURCE {s_idx} ===")
+            sources_meta.append({"name": src["filename"], "words": len(src_txt.split()), "chars": len(src_txt), "pages": 1, "type": "txt", "status": "ok"})
+            for p in src["paragraphs"]:
+                expected_mappings[f"B{idx}"] = p["expected_section"]
+                idx += 1
+        merged_text = "\n\n".join(merged_chunks)
+    else:
+        sources_meta = [{"name": f"{sample_id}_sample.{fmt}", "words": len(merged_text.split()), "chars": len(merged_text), "pages": 1, "type": fmt, "status": "ok"}]
+
+    blocks = extract_source_blocks(sources=sources_for_blocks)
+    sid, token = SESSIONS.create({
+        "text": merged_text,
+        "files": [s["name"] for s in sources_meta],
+        "sources": sources_for_blocks,
+        "blocks": blocks,
+    })
+    resp = jsonify({
+        "sample": {
+            "id": sample["id"],
+            "title": sample["title"],
+            "short_label": sample["short_label"],
+            "category": sample["category"],
+            "badge": sample["badge"],
+            "is_sample": True,
+            "template_id": sample["template_id"],
+            "description": sample["description"],
+        },
+        "session_id": sid,
+        "session_token": token,
+        "files": sources_meta,
+        "blocks": blocks,
+        "merged_text": merged_text,
+        "expected_mappings": expected_mappings,
+    })
+    resp.set_cookie("researchai_session_token", token, httponly=True, samesite="Lax")
+    return resp
+
+
+def _build_rtf_bytes(title: str, html_body: str) -> bytes:
+    """Build a valid Rich Text Format (.rtf) document from clean sanitized editor DOM."""
+    parser = _SimpleHTMLTreeParser()
+    parser.feed(html_body or "")
+    parser.close()
+
+    def rtf_esc(text: str) -> str:
+        out = []
+        for ch in text or "":
+            code = ord(ch)
+            if ch in ("\\", "{", "}"):
+                out.append("\\" + ch)
+            elif ch == "\n":
+                out.append("\\line ")
+            elif code < 128:
+                out.append(ch)
+            else:
+                # RTF unicode escape \uN?
+                signed = code if code < 32768 else code - 65536
+                out.append(f"\\u{signed}?")
+        return "".join(out)
+
+    parts = [
+        r"{\rtf1\ansi\deff0{\fonttbl{\f0 Georgia;}{\f1 Courier New;}}",
+        r"{\colortbl;\red15\green23\blue42;\red37\green99\blue235;}",
+        f"\\pard\\qc\\b\\fs34 {rtf_esc(title or 'Untitled Document')}\\b0\\par\\pard\\fs22\\sa120 ",
+    ]
+
+    def walk(node: _SafeDOMNode):
+        if node.tag in ("script", "style", "button"):
+            return
+        if "ui-only" in node.attrs.get("class", "") or "page-break-label" in node.attrs.get("class", ""):
+            return
+        if "page-break" in node.attrs.get("class", ""):
+            parts.append("\\page ")
+            return
+        if node.tag in ("h1", "h2", "h3", "h4"):
+            sz = {"h1": 32, "h2": 28, "h3": 24, "h4": 22}[node.tag]
+            txt = _node_plain_text(node).strip()
+            if txt:
+                parts.append(f"\\pard\\sb160\\sa80\\b\\fs{sz} {rtf_esc(txt)}\\b0\\fs22\\par ")
+            return
+        if node.tag in ("ul", "ol"):
+            for i, li in enumerate([c for c in node.children if c.tag == "li"], start=1):
+                prefix = f"{i}. " if node.tag == "ol" else "\\bullet  "
+                parts.append(f"\\pard\\li360\\sa60 {prefix}{rtf_esc(_node_plain_text(li).strip())}\\par ")
+            return
+        if node.tag == "table":
+            for r in node.children:
+                if r.tag == "tr":
+                    cells = [_node_plain_text(c).strip() for c in r.children if c.tag in ("th", "td")]
+                    if cells:
+                        parts.append(f"\\pard\\sa60 {rtf_esc(' | '.join(cells))}\\par ")
+            return
+        if node.tag in ("p", "div", "blockquote", "pre"):
+            txt = _node_plain_text(node).strip()
+            if txt:
+                pre_style = "\\f1\\fs19 " if node.tag == "pre" else "\\f0\\fs22 "
+                parts.append(f"\\pard\\sa120 {pre_style}{rtf_esc(txt)}\\f0\\fs22\\par ")
+            return
+        for c in node.children:
+            walk(c)
+
+    for top in parser.root.children:
+        walk(top)
+    parts.append("}")
+    return "".join(parts).encode("ascii", errors="ignore")
+
+
+@app.route("/api/export/rtf", methods=["POST"])
+def export_rtf():
+    """Generate a portable Rich Text Format (.rtf) document."""
+    body = request.get_json(force=True) or {}
+    title = str(body.get("title", "Research Paper")).strip() or "Research Paper"
+    html_body = str(body.get("html", ""))
+    rtf_bytes = _build_rtf_bytes(title, html_body)
+    safe_name = sanitize_upload_filename(f"{title}.rtf")
+    if not safe_name.endswith(".rtf"):
+        safe_name += ".rtf"
+    return send_file(
+        io.BytesIO(rtf_bytes),
+        mimetype="application/rtf",
+        as_attachment=True,
+        download_name=safe_name,
+    )
 
 
 @app.route("/api/export/docx", methods=["POST"])

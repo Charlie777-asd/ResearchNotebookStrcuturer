@@ -232,14 +232,36 @@ const EDITOR = (() => {
     const content = document.getElementById('editorContent');
     // Ctrl/Cmd shortcuts
     if ((e.ctrlKey || e.metaKey)) {
-      switch(e.key.toLowerCase()) {
+      switch (e.key.toLowerCase()) {
         case 'b': e.preventDefault(); format('bold'); break;
         case 'i': e.preventDefault(); format('italic'); break;
         case 'u': e.preventDefault(); format('underline'); break;
-        case 'f': e.preventDefault(); toggleFindBar(); break;
+        case 'f':
+        case 'h': e.preventDefault(); toggleFindBar(); break;
         case 'z': e.preventDefault(); e.shiftKey ? redo() : undo(); break;
         case 'y': e.preventDefault(); redo(); break;
-        case 's': e.preventDefault(); VERSIONS.autosave(); showToast('✅ Saved', 'success'); break;
+        case 's':
+          e.preventDefault();
+          if (window.VERSIONS) VERSIONS.autosave();
+          if (window.APP && typeof APP.saveVersion === 'function' && e.shiftKey) {
+            APP.saveVersion();
+          } else {
+            showToast('Saved locally', 'success');
+          }
+          break;
+        case 'p':
+          e.preventDefault();
+          if (window.APP && typeof APP.printDocument === 'function') APP.printDocument();
+          else window.print?.();
+          break;
+        case 'enter':
+          e.preventDefault();
+          insertPageBreak();
+          break;
+        case '\\':
+          e.preventDefault();
+          if (window.APP && typeof APP.toggleSidebar === 'function') APP.toggleSidebar('left');
+          break;
       }
     }
 
@@ -302,6 +324,60 @@ const EDITOR = (() => {
 
   function increaseIndent() { format('indent'); }
   function decreaseIndent() { format('outdent'); }
+
+  function selectAll() {
+    const content = document.getElementById('editorContent');
+    if (!content) return;
+    content.focus();
+    const range = document.createRange();
+    range.selectNodeContents(content);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  }
+
+  async function clipboardCut() {
+    const txt = getSelectedText();
+    if (!txt) { showToast('Select text to cut', 'info'); return; }
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(txt);
+    } catch { /* fallback to execCommand below */ }
+    document.execCommand('cut');
+    pushUndoSnapshot();
+  }
+
+  async function clipboardCopy() {
+    const txt = getSelectedText();
+    if (!txt) { showToast('Select text to copy', 'info'); return; }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(txt);
+        showToast('Copied selection', 'success');
+        return;
+      }
+    } catch { /* fallback */ }
+    document.execCommand('copy');
+  }
+
+  async function clipboardPaste() {
+    const content = document.getElementById('editorContent');
+    content?.focus();
+    if (navigator.clipboard?.readText) {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          restoreSelection();
+          insertPlainTextAtSelection(text);
+          onInput();
+          return;
+        }
+      } catch {
+        showToast('Clipboard access requires Ctrl+V inside the document', 'info');
+        return;
+      }
+    }
+    showToast('Press Ctrl+V directly inside the editor to paste', 'info');
+  }
 
   function updateToolbarState() {
     const cmds = ['bold', 'italic', 'underline', 'strikeThrough'];
@@ -448,6 +524,8 @@ const EDITOR = (() => {
     if (wrap) wrap.style.setProperty('--doc-zoom', String(z));
     const sel = document.getElementById('zoomSelect');
     if (sel) sel.value = String(z);
+    const statusSel = document.getElementById('statusZoomSelect');
+    if (statusSel) statusSel.value = String(z);
   }
 
   function insertHyperlink() {
@@ -493,8 +571,16 @@ const EDITOR = (() => {
     const margins = p.margins_mm || {};
 
     const mmToPx = (mm) => `${Math.round(Number(mm) * 3.7795)}px`;
-    if (p.width_mm) page.style.setProperty('--page-width', mmToPx(p.width_mm));
-    if (p.height_mm) page.style.setProperty('--page-min-height', mmToPx(p.height_mm));
+    let wMm = Number(p.width_mm || 210);
+    let hMm = Number(p.height_mm || 297);
+    const orient = String(p.orientation || 'portrait').toLowerCase();
+    if (orient === 'landscape' && wMm < hMm) {
+      [wMm, hMm] = [hMm, wMm];
+    } else if (orient === 'portrait' && wMm > hMm) {
+      [wMm, hMm] = [hMm, wMm];
+    }
+    page.style.setProperty('--page-width', mmToPx(wMm));
+    page.style.setProperty('--page-min-height', mmToPx(hMm));
     if (margins.top !== undefined) page.style.setProperty('--page-pad-top', mmToPx(margins.top));
     if (margins.right !== undefined) page.style.setProperty('--page-pad-right', mmToPx(margins.right));
     if (margins.bottom !== undefined) page.style.setProperty('--page-pad-bottom', mmToPx(margins.bottom));
@@ -530,10 +616,12 @@ const EDITOR = (() => {
     const ftrCenter = document.getElementById('footerCenter');
 
     if (hdrBar) hdrBar.style.display = hf.show_header === false ? 'none' : 'flex';
-    if (hdrLeft && hf.header_text !== undefined) hdrLeft.textContent = hf.header_text || 'ResearchAI Workspace';
-    if (hdrRight) hdrRight.textContent = `${p.size || 'A4'} · ${l.columns || 1}-col`;
+    if (hdrLeft && hf.header_text !== undefined) hdrLeft.textContent = hf.header_text || 'Untitled Document';
+    const orientLabel = orient === 'landscape' ? 'Landscape' : 'Portrait';
+    if (hdrRight) hdrRight.textContent = `${p.size || 'A4'} ${orientLabel} · ${l.columns || 1}-col`;
     if (ftrLeft && hf.footer_text !== undefined) ftrLeft.textContent = hf.footer_text || '';
     if (ftrCenter) ftrCenter.style.display = hf.show_page_numbers === false ? 'none' : '';
+    updateWordCount();
   }
 
   // ── Find & Replace (Safe DOM Text-Node Matching) ──────────────
@@ -817,6 +905,13 @@ const EDITOR = (() => {
     const words = trimmed ? trimmed.split(/\s+/).filter(w => w.length > 0).length : 0;
     el.textContent = words.toLocaleString();
     if (charEl) charEl.textContent = trimmed.length.toLocaleString();
+    const pageInfoEl = document.getElementById('statusPageInfo');
+    if (pageInfoEl) {
+      const breaks = content.querySelectorAll('.page-break').length;
+      const pages = 1 + breaks;
+      const hdrRight = document.getElementById('headerRight')?.textContent || 'A4 Portrait · 1-col';
+      pageInfoEl.textContent = `${pages} page${pages > 1 ? 's' : ''} · ${hdrRight}`;
+    }
     return words;
   }
 
@@ -967,7 +1062,7 @@ const EDITOR = (() => {
     init,
     sanitizeHtml, markdownToHtml,
     format, setHeading, toggleHighlight, removeFormatting,
-    increaseIndent, decreaseIndent,
+    increaseIndent, decreaseIndent, selectAll, clipboardCut, clipboardCopy, clipboardPaste,
     setFontFamily, setFontSize, setTextColor, setHighlightColor, setLineSpacing, setZoom,
     insertHyperlink, confirmInsertHyperlink, insertPageBreak, applyLayoutConfig,
     insertTable, confirmInsertTable,

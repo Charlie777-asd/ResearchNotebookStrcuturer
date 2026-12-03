@@ -14,26 +14,28 @@ body {
 
 .workspace-shell {
   display: grid;
-  grid-template-columns: 260px 1fr 330px;
+  grid-template-columns: 260px 1fr 340px;
   grid-template-rows: auto 1fr;
   height: 100vh;
   overflow: hidden;
   transition: grid-template-columns var(--dur) var(--ease);
 }
-.workspace-shell.left-collapsed {
-  grid-template-columns: 0px 1fr 330px;
-}
-.workspace-shell.right-collapsed {
-  grid-template-columns: 260px 1fr 0px;
-}
-.workspace-shell.left-collapsed.right-collapsed {
-  grid-template-columns: 0px 1fr 0px;
-}
-.workspace-shell.left-collapsed .ws-left,
-.workspace-shell.right-collapsed .ws-right {
-  border: none;
-  overflow: hidden;
-  visibility: hidden;
+@media (min-width: 769px) {
+  .workspace-shell.left-collapsed {
+    grid-template-columns: 0px 1fr 340px;
+  }
+  .workspace-shell.right-collapsed {
+    grid-template-columns: 260px 1fr 0px;
+  }
+  .workspace-shell.left-collapsed.right-collapsed {
+    grid-template-columns: 0px 1fr 0px;
+  }
+  .workspace-shell.left-collapsed .ws-left,
+  .workspace-shell.right-collapsed .ws-right {
+    border: none;
+    overflow: hidden;
+    visibility: hidden;
+  }
 }
 
 /* ── Top Chrome & Google Docs-style Menu Bar ────────────────── */
@@ -592,20 +594,19 @@ body {
 
 .ws-right-tabs {
   display: flex;
-  gap: 1px;
-  padding: var(--space-3) var(--space-3) 0;
+  gap: 2px;
+  padding: var(--space-2) var(--space-2) 0;
   border-bottom: 1px solid var(--col-border);
   background: var(--col-bg-2);
-  overflow-x: auto;
-  scrollbar-width: none;
   flex-shrink: 0;
 }
-.ws-right-tabs::-webkit-scrollbar { display: none; }
 
 .ws-right-tab {
-  padding: 6px 12px;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  font-size: 12px;
+  flex: 1;
+  text-align: center;
+  padding: 6px 4px;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--col-text-muted);
   background: transparent;
@@ -792,18 +793,72 @@ body {
     display: inline-flex;
   }
   .workspace-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+  .ws-top-chrome,
+  .ws-editor {
+    min-width: 0;
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+  .ws-header {
+    padding: 0 10px;
+    gap: 6px;
+    width: 100%;
+    max-width: 100%;
+  }
+  .ws-logo { padding: 2px 4px; }
+  .ws-logo-text,
+  .ws-divider,
+  .ws-autosave span {
+    display: none;
+  }
+  .ws-doc-name {
+    flex: 1 1 0;
+    min-width: 48px;
+    max-width: none;
+    font-size: 13px;
+    padding: 3px 6px;
+  }
+  .ws-header-actions {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .ws-header-actions .btn {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+  .editor-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    padding: 5px 10px;
+    scrollbar-width: none;
+  }
+  .editor-toolbar::-webkit-scrollbar { display: none; }
+  .ws-status-bar {
+    padding: 4px 10px;
+    font-size: 11px;
+    max-width: 100%;
+  }
+  .status-mode-pill,
+  .ws-status-bar button {
+    display: none;
   }
   .ws-left,
   .ws-right {
     position: fixed;
-    top: 56px;
+    top: 48px;
     bottom: 0;
     width: min(320px, 88vw);
     z-index: var(--z-overlay);
     transition: transform var(--dur) var(--ease);
     box-shadow: var(--shadow-xl);
+    visibility: visible !important;
   }
   .ws-left {
     left: 0;
@@ -822,15 +877,19 @@ body {
   .ws-drawer-backdrop.open {
     display: block;
     position: fixed;
-    inset: 56px 0 0 0;
+    inset: 48px 0 0 0;
     background: rgba(15, 23, 42, 0.35);
     z-index: calc(var(--z-overlay) - 1);
   }
   .ws-editor { grid-column: 1; }
-  .editor-canvas { padding: var(--space-4); }
-  .page { border-radius: var(--radius); }
-  .editor-content { padding: 24px 24px; }
-  .page-header, .page-footer { padding: 10px 24px; }
+  .editor-canvas { padding: 12px 10px; max-width: 100%; }
+  .page {
+    width: 100% !important;
+    min-height: 520px;
+    border-radius: var(--radius);
+  }
+  .editor-content { padding: 20px 18px; }
+  .page-header, .page-footer { padding: 8px 18px; }
   .ws-status { display: none; }
 }
 
@@ -1028,7 +1087,160 @@ body {
   line-height: 1.45;
   margin-bottom: 6px;
 }
-.ws-collapse-btn { font-size: 14px; }
+.ws-collapse-btn { font-size: 12px; }
 @media (max-width: 768px) {
   .ws-collapse-btn, .ws-menubar { display: none; }
+}
+
+/* ── Toolbar Overflow & Status Bar ──────────────────────────── */
+.toolbar-overflow-wrap {
+  position: relative;
+}
+.toolbar-overflow-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 210px;
+  background: #FFFFFF;
+  border: 1px solid var(--col-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  padding: 6px;
+  z-index: calc(var(--z-sticky) + 20);
+  flex-direction: column;
+}
+.toolbar-overflow-menu.open {
+  display: flex;
+}
+.toolbar-overflow-menu button {
+  text-align: left;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  color: var(--col-text-2);
+  border-radius: var(--radius-xs);
+}
+.toolbar-overflow-menu button:hover {
+  background: var(--col-bg-2);
+  color: var(--col-primary);
+}
+
+.ws-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 4px var(--space-4);
+  height: 32px;
+  background: #FFFFFF;
+  border-top: 1px solid var(--col-border);
+  font-size: 11.5px;
+  color: var(--col-text-muted);
+  flex-shrink: 0;
+}
+.status-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.status-sep { color: var(--col-border-2); }
+.status-mode-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--col-bg-2);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--col-text-2);
+}
+
+/* ── Templates Preview & Mode Stack ─────────────────────────── */
+.template-preview-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--col-bg);
+  border: 1px solid var(--col-border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--col-text-2);
+  line-height: 1.5;
+}
+.mode-radio-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mode-radio-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--col-border);
+  border-radius: var(--radius-xs);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.mode-radio-item:has(input:checked) {
+  border-color: var(--col-primary);
+  background: #EFF6FF;
+}
+
+.mapping-dropzone {
+  padding: 8px;
+  border: 1px dashed var(--col-border-2);
+  border-radius: var(--radius-xs);
+  margin-bottom: 8px;
+  background: var(--col-bg);
+  transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+.mapping-dropzone.dragover {
+  border-color: var(--col-primary);
+  background: #EFF6FF;
+}
+
+/* ── Print Preview & Clean Printing ─────────────────────────── */
+body.print-preview .ws-top-chrome,
+body.print-preview .editor-toolbar,
+body.print-preview .ws-left,
+body.print-preview .ws-right,
+body.print-preview .trace-bar {
+  display: none !important;
+}
+body.print-preview .workspace-shell {
+  grid-template-columns: 1fr !important;
+  grid-template-rows: 1fr !important;
+}
+body.print-preview .ws-editor {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+@media print {
+  body, .workspace-shell, .ws-editor, .editor-canvas {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+  }
+  .ws-top-chrome, .editor-toolbar, .find-bar, .ws-left, .ws-right,
+  .ws-status-bar, .trace-bar, .ai-popover, .modal-backdrop, #toast, #loadingOverlay {
+    display: none !important;
+  }
+  .page-zoom-wrap {
+    transform: none !important;
+  }
+  .page {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 auto !important;
+    width: 100% !important;
+  }
+  .page-break {
+    page-break-after: always;
+    break-after: page;
+    border: none !important;
+    height: 0 !important;
+    margin: 0 !important;
+  }
+  .page-break-label { display: none !important; }
 }

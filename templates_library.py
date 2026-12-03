@@ -499,9 +499,16 @@ TEMPLATES: dict[str, dict] = {
 }
 
 
+def _normalize_template(tpl: dict) -> dict:
+    t = deepcopy(tpl)
+    t.setdefault("page", {}).setdefault("orientation", "portrait")
+    t["preview_outline"] = [s["label"] for s in t.get("sections", [])]
+    return t
+
+
 def list_templates() -> list[dict]:
     """Return deep copies of all deterministic templates in display order."""
-    return [deepcopy(t) for t in TEMPLATES.values()]
+    return [_normalize_template(t) for t in TEMPLATES.values()]
 
 
 def get_template(template_id: str) -> dict | None:
@@ -514,8 +521,9 @@ def get_template(template_id: str) -> dict | None:
         "phd_thesis": "thesis",
         "systematic_review": "literature_review",
         "blank": "custom_blank",
+        "blank_document": "custom_blank",
     }
     key = aliases.get(key, key)
     tpl = TEMPLATES.get(key)
-    return deepcopy(tpl) if tpl else None
+    return _normalize_template(tpl) if tpl else None
 

@@ -11,6 +11,11 @@ import html as html_mod
 import json
 import re
 
+from native_classifier import (
+    classify_source_blocks_native,
+    detect_block_heading,
+)
+
 
 MAX_BATCH_CHARS = 24000
 MAX_BATCH_BLOCKS = 50
@@ -56,44 +61,50 @@ def extract_source_blocks(sources: list[dict] | None = None, raw_text: str = "")
       - id: "B1", "B2", ...
       - text: verbatim original text
       - filename: original source filename (or "Pasted Notes")
+      - position: 0-based extraction order index
       - page: 1-based page number (int)
-      - word_count / char_count
+      - detected_heading: normalized heading context for this block
+      - candidate_sections / classification_score / confidence / status
     """
     blocks: list[dict] = []
-    idx = 1
+
+    def append_block(para: str, filename: str, page: int, active_heading: str) -> str:
+        heading_here, is_heading_only = detect_block_heading(para)
+        effective_heading = heading_here or active_heading
+        pos = len(blocks)
+        blocks.append({
+            "id": f"B{pos + 1}",
+            "text": para,
+            "filename": filename,
+            "position": pos,
+            "page": page,
+            "detected_heading": effective_heading,
+            "is_heading_only": is_heading_only,
+            "candidate_sections": [],
+            "classification_score": 0.0,
+            "confidence": 0,
+            "status": "pending",
+            "word_count": len(re.findall(r"\w+", para)),
+            "char_count": len(para),
+        })
+        return effective_heading
 
     if sources:
         for src in sources:
             filename = str(src.get("filename") or "Uploaded Document")
+            active_heading = ""
             page_entries = src.get("pages_list")
             if isinstance(page_entries, list) and page_entries:
                 for p_entry in page_entries:
                     p_num = int(p_entry.get("page") or 1)
                     p_text = str(p_entry.get("text") or "")
                     for para in _split_text_into_paragraphs(p_text):
-                        blocks.append({
-                            "id": f"B{idx}",
-                            "text": para,
-                            "filename": filename,
-                            "page": p_num,
-                            "word_count": len(re.findall(r"\w+", para)),
-                            "char_count": len(para),
-                        })
-                        idx += 1
+                        active_heading = append_block(para, filename, p_num, active_heading)
             else:
                 full_src_text = str(src.get("text") or "")
                 for para in _split_text_into_paragraphs(full_src_text):
-                    blocks.append({
-                        "id": f"B{idx}",
-                        "text": para,
-                        "filename": filename,
-                        "page": 1,
-                        "word_count": len(re.findall(r"\w+", para)),
-                        "char_count": len(para),
-                    })
-                    idx += 1
+                    active_heading = append_block(para, filename, 1, active_heading)
     elif raw_text and raw_text.strip():
-        # Support merged text containing === SOURCE i: filename ... === markers
         source_pattern = re.compile(
             r"===\s*SOURCE\s+\d+:\s*([^(\n=]+?)(?:\s*\([^)]*\))?\s*===\s*\n([\s\S]*?)(?====\s*END SOURCE|\Z)",
             re.MULTILINE,
@@ -103,27 +114,13 @@ def extract_source_blocks(sources: list[dict] | None = None, raw_text: str = "")
             for m in matches:
                 filename = m.group(1).strip()
                 body = m.group(2).strip()
+                active_heading = ""
                 for para in _split_text_into_paragraphs(body):
-                    blocks.append({
-                        "id": f"B{idx}",
-                        "text": para,
-                        "filename": filename,
-                        "page": 1,
-                        "word_count": len(re.findall(r"\w+", para)),
-                        "char_count": len(para),
-                    })
-                    idx += 1
+                    active_heading = append_block(para, filename, 1, active_heading)
         else:
+            active_heading = ""
             for para in _split_text_into_paragraphs(raw_text):
-                blocks.append({
-                    "id": f"B{idx}",
-                    "text": para,
-                    "filename": "Pasted Notes",
-                    "page": 1,
-                    "word_count": len(re.findall(r"\w+", para)),
-                    "char_count": len(para),
-                })
-                idx += 1
+                active_heading = append_block(para, "Pasted Notes", 1, active_heading)
 
     return blocks
 
@@ -271,20 +268,39 @@ Return ONLY valid JSON with this exact schema:
     unassigned_ids: list[str] = []
     duplicates: list[dict] = []
 
+    sec_label_map = {s["id"]: s["label"] for s in template["sections"]}
     for b in blocks:
         bid = b["id"]
         info = block_map.get(bid)
         secs = info["section_ids"] if info else []
         if not secs:
             unassigned_ids.append(bid)
+            b["candidate_sections"] = []
+            b["classification_score"] = 0.0
+            b["confidence"] = 0
+            b["status"] = "unassigned"
             if bid not in block_map:
                 block_map[bid] = {
                     "block_id": bid,
                     "section_ids": [],
+                    "candidate_sections": [],
+                    "classification_score": 0.0,
                     "confidence": 0,
+                    "status": "unassigned",
+                    "detected_heading": b.get("detected_heading", ""),
                     "reason": "Not assigned to any template section",
                 }
         else:
+            conf = info["confidence"]
+            cands = [{"section_id": sid, "label": sec_label_map.get(sid, sid), "score": float(conf)} for sid in secs]
+            b["candidate_sections"] = cands
+            b["classification_score"] = float(conf)
+            b["confidence"] = conf
+            b["status"] = "duplicate" if len(secs) > 1 else "assigned"
+            info["candidate_sections"] = cands
+            info["classification_score"] = float(conf)
+            info["status"] = b["status"]
+            info["detected_heading"] = b.get("detected_heading", "")
             for sid in secs:
                 assignments[sid].append(bid)
             if len(secs) > 1:
@@ -298,8 +314,48 @@ Return ONLY valid JSON with this exact schema:
         "block_map": block_map,
         "assignments": assignments,
         "unassigned_ids": unassigned_ids,
+        "ambiguous_ids": [],
         "duplicates": duplicates,
         "batch_count": len(batches),
+        "mode_used": "smart",
+        "all_blocks_accounted": True,
+    }
+
+
+def classify_source_blocks_manual(blocks: list[dict], template: dict) -> dict:
+    """
+    Manual Mode: zero automatic classification and zero external AI calls.
+    Leaves all extracted blocks in unassigned_ids for user drag-and-drop placement.
+    """
+    assignments = {s["id"]: [] for s in template.get("sections", [])}
+    block_map = {}
+    unassigned_ids = []
+    for blk in blocks:
+        bid = blk["id"]
+        unassigned_ids.append(bid)
+        blk["candidate_sections"] = []
+        blk["classification_score"] = 0.0
+        blk["confidence"] = 0
+        blk["status"] = "unassigned"
+        block_map[bid] = {
+            "block_id": bid,
+            "section_ids": [],
+            "candidate_sections": [],
+            "classification_score": 0.0,
+            "confidence": 0,
+            "status": "unassigned",
+            "detected_heading": blk.get("detected_heading", ""),
+            "reason": "Manual mode — drag or assign to a template section",
+        }
+    return {
+        "block_map": block_map,
+        "assignments": assignments,
+        "unassigned_ids": unassigned_ids,
+        "ambiguous_ids": [],
+        "duplicates": [],
+        "batch_count": 0,
+        "mode_used": "manual",
+        "all_blocks_accounted": True,
     }
 
 
@@ -390,7 +446,11 @@ def assemble_structured_document(
         "assignments": assignments,
         "missing_sections": missing_sections,
         "unassigned_ids": unassigned_ids,
+        "ambiguous_ids": mapping_result.get("ambiguous_ids", []),
         "duplicates": duplicates,
         "references": detected_references[:50],
         "batch_count": mapping_result.get("batch_count", 0),
+        "mode_used": mapping_result.get("mode_used", "native"),
+        "latency_ms": mapping_result.get("latency_ms", 0.0),
+        "all_blocks_accounted": bool(mapping_result.get("all_blocks_accounted", True)),
     }

@@ -215,6 +215,7 @@ const AI = (() => {
       method: 'POST',
       headers: buildHeaders(),
       body: JSON.stringify({
+        mode: payload.mode || 'native',
         ...payload,
         session_id: payload.session_id ?? sessionId
       })

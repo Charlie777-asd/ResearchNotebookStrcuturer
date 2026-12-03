@@ -1,0 +1,17 @@
+[DEMONSTRATION SAMPLE DATA — Transformer Compression for Edge Devices: A Multi-Source Survey]
+
+=== source1_search_protocol.txt ===
+
+Search Strategy & Inclusion Criteria: We queried IEEE Xplore and ACM Digital Library for peer-reviewed papers published between 2021 and 2025 covering INT4/INT8 quantization and structured pruning on ARM Cortex hardware, retaining 34 primary studies after screening.
+
+=== source2_taxonomy_notes.txt ===
+
+Taxonomy of Compression Methods: Studies grouped naturally into post-training quantization (16 papers), structured attention head pruning (11 papers), and knowledge distillation (7 papers).
+
+Thematic Synthesis: Post-training INT8 quantization preserved within 1.2% ImageNet/GLUE accuracy on average across reviewed papers, whereas unstructured pruning suffered poor speedups without sparse accelerator kernels (Patel et al., 2024; Lin, 2023).
+
+=== source3_gaps_conclusion.txt ===
+
+Research Gaps: Only 4 of 34 surveyed studies measured sustained thermal throttling and battery energy per token on real microcontroller boards rather than desktop GPUs.
+
+Conclusion: Standardizing on-device latency and millijoules-per-inference reporting is essential for future edge-AI benchmarks.

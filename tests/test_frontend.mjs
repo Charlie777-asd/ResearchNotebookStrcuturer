@@ -387,6 +387,9 @@ function loadFrontendEnv() {
   dom.registerEl('fontSizeSelect', 'select');
   dom.registerEl('lineSpacingSelect', 'select');
   dom.registerEl('zoomSelect', 'select');
+  dom.registerEl('statusZoomSelect', 'select');
+  dom.registerEl('statusPageInfo', 'span');
+  dom.registerEl('headerRight', 'span');
   dom.registerEl('docOutline', 'div');
   dom.registerEl('findBar', 'div');
   dom.registerEl('findInput', 'input');
@@ -576,49 +579,46 @@ test('EXPORT DOM-based Markdown & LaTeX honor headings, tables, and export optio
   assert.doesNotMatch(texFile.content, /\\bibliography\{references\}/);
 });
 
-test('HTML, CSS & JS static integration checks (navigation, video, mobile drawers, CSS tokens)', () => {
+test('HTML, CSS & JS static integration checks (4 primary actions, guided workflow, collapsed sidebars, bottom bar)', () => {
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const wsHtml = fs.readFileSync(path.join(ROOT, 'workspace.html'), 'utf8');
   const wsCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'workspace.css'), 'utf8');
   const stylesCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'styles.css'), 'utf8');
   const appJs = fs.readFileSync(path.join(ROOT, 'static', 'js', 'app.js'), 'utf8');
 
-  // No artificial 2200ms navigation delay in openWorkspace
-  const openWsMatch = indexHtml.match(/function openWorkspace[\s\S]*?\n    \}/);
-  assert.ok(openWsMatch, 'openWorkspace function should exist');
-  assert.doesNotMatch(openWsMatch[0], /setTimeout/);
-  // SessionStorage intro check + reduced motion
-  assert.match(indexHtml, /researchai_intro_seen/);
-  assert.match(indexHtml, /prefers-reduced-motion/);
-  // XSS escape in recent projects
+  // Homepage: 4 primary actions, Try a Sample, Template gallery, Guided 6-step workflow, XSS escaping
+  assert.match(indexHtml, /id="actionBlankBtn"/);
+  assert.match(indexHtml, /id="actionImportBtn"/);
+  assert.match(indexHtml, /id="actionStructureBtn"/);
+  assert.match(indexHtml, /id="actionTemplatesBtn"/);
+  assert.match(indexHtml, /id="samplesGrid"/);
+  assert.match(indexHtml, /id="guidedWorkflowModal"/);
   assert.match(indexHtml, /escapeHtml\(String\(p\.title/);
-  // Mobile drawers in workspace
+  // Workspace: collapsed sidebars by default, bottom status bar, overflow toolbar, mobile drawers, print rules
+  assert.match(wsHtml, /class="workspace-shell left-collapsed right-collapsed"/);
+  assert.match(wsHtml, /id="wsMenubar"/);
+  assert.match(wsHtml, /id="toolbarMoreBtn"/);
+  assert.match(wsHtml, /id="wsStatusBar"/);
+  assert.match(wsHtml, /id="orientationSelect"/);
+  assert.match(wsHtml, /id="toggleLeftSidebarBtn"/);
+  assert.match(wsHtml, /id="toggleRightSidebarBtn"/);
   assert.match(wsHtml, /mobileLeftBtn/);
   assert.match(wsHtml, /mobileRightBtn/);
   assert.match(wsCss, /\.ws-left\.mobile-open/);
   assert.match(wsCss, /\.ws-right\.mobile-open/);
-  // Mode A/B/C params, Google Docs menu bar, collapsible sidebars, and dirty protection
-  assert.match(indexHtml, /mode-blank/);
-  assert.match(indexHtml, /mode-structure/);
-  assert.match(indexHtml, /mode-import/);
-  assert.match(wsHtml, /id="wsMenubar"/);
-  assert.match(wsHtml, /id="toggleLeftSidebarBtn"/);
-  assert.match(wsHtml, /id="toggleRightSidebarBtn"/);
-  assert.match(wsCss, /\.workspace-shell\.left-collapsed/);
-  assert.match(wsCss, /\.workspace-shell\.right-collapsed/);
+  assert.match(wsCss, /@media print/);
+  // Modes, menu close fix (.menu-dropdown.open), and dirty protection in app.js
   assert.match(appJs, /mode === 'blank'/);
   assert.match(appJs, /mode === 'structure'/);
   assert.match(appJs, /mode === 'import'/);
-  assert.match(appJs, /start === 'paste'/);
-  assert.match(appJs, /start === 'upload'/);
-  assert.match(appJs, /start\.startsWith\('project-'\)/);
+  assert.match(appJs, /mode === 'structured'/);
+  assert.match(appJs, /menu-dropdown\.open/);
   assert.match(appJs, /beforeunload/);
-  // Toast classes in styles.css
   assert.match(stylesCss, /#toast\.toast-success/);
   assert.match(stylesCss, /#toast\.toast-error/);
 });
 
-test('EDITOR formatting controls, zoom, page break, and getCleanHTML export sanitization', () => {
+test('EDITOR formatting controls, zoom sync, landscape layout, page break, and getCleanHTML', () => {
   const { sandbox, dom, downloads } = loadFrontendEnv();
   sandbox.EDITOR.init();
   sandbox.EDITOR.setRawHTML(
@@ -628,16 +628,19 @@ test('EDITOR formatting controls, zoom, page break, and getCleanHTML export sani
     '<p>Second page line.</p>'
   );
 
-  // Word + char count (excludes visual page-break UI label)
+  // Word + page count status bar (excludes visual page-break UI label)
   assert.equal(dom.elementsById.get('wordCount').textContent, '9');
+  assert.match(dom.elementsById.get('statusPageInfo').textContent, /^2 pages/);
 
-  // Zoom & layout config
+  // Zoom & bottom status bar zoom sync
   sandbox.EDITOR.setZoom(1.25);
   assert.equal(dom.elementsById.get('zoomSelect').value, '1.25');
+  assert.equal(dom.elementsById.get('statusZoomSelect').value, '1.25');
   assert.equal(dom.elementsById.get('pageZoomWrap').style['--doc-zoom'], '1.25');
 
+  // Landscape orientation swaps page width & min-height
   sandbox.EDITOR.applyLayoutConfig({
-    page: { width_mm: 215.9, height_mm: 279.4, margins_mm: { top: 20, right: 20, bottom: 20, left: 20 } },
+    page: { size: 'Letter', orientation: 'landscape', width_mm: 215.9, height_mm: 279.4, margins_mm: { top: 20, right: 20, bottom: 20, left: 20 } },
     typography: { font_family: 'Times New Roman, serif', body_size_pt: 12, line_spacing: 2 },
     layout: { columns: 2, paragraph_spacing_pt: 8 }
   });
@@ -645,6 +648,12 @@ test('EDITOR formatting controls, zoom, page break, and getCleanHTML export sani
   assert.equal(page1.style['--doc-font'], 'Times New Roman, serif');
   assert.equal(page1.style['--doc-size'], '12pt');
   assert.equal(dom.elementsById.get('fontSizeSelect').value, '12pt');
+  assert.ok(parseInt(page1.style['--page-width'], 10) > parseInt(page1.style['--page-min-height'], 10));
+
+  // Clipboard, SelectAll & RTF export API surface present
+  assert.equal(typeof sandbox.EDITOR.selectAll, 'function');
+  assert.equal(typeof sandbox.EDITOR.clipboardCut, 'function');
+  assert.equal(typeof sandbox.EXPORT.toRTF, 'function');
 
   // Clean HTML strips UI markers and keeps semantic HTML
   const cleanHtml = sandbox.EDITOR.getCleanHTML();

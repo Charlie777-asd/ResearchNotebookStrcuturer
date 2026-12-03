@@ -1,6 +1,6 @@
 /**
- * app.js — Core Application Logic & State Management
- * ResearchAI — Document-First Research Workspace
+ * app.js — Core Workspace Controller, Entry Modes & Structuring State
+ * ResearchAI — Document-First Academic Workspace
  */
 
 /* ── Global Utilities ─────────────────────────────────────────── */
@@ -50,8 +50,11 @@ function escapeHtml(str) {
 const APP = (() => {
   let rawDocText = '';
   let templatesCache = [];
+  let samplesCache = [];
   let activeTemplateId = 'ieee';
   let currentLayoutConfig = null;
+  let structuringMode = 'native'; // 'native' (default) | 'smart' | 'manual'
+  let isStructuredSession = false;
 
   // Source-preserving structuring state
   let currentBlocks = [];
@@ -61,16 +64,16 @@ const APP = (() => {
   let currentDuplicates = [];
   let currentMissingSections = [];
   let activeTraceBlockId = '';
+  let draggedBlockId = '';
 
   let selectedParaText = '';
   let loadingMsgTimer = null;
 
   const LOADING_MESSAGES = [
-    'Splitting source notes into verifiable blocks…',
-    'Preserving original filenames and page numbers…',
-    'Classifying source blocks into template sections…',
-    'Checking missing sections and unassigned content…',
-    'Assembling document with deterministic layout…',
+    'Segmenting source documents into identifiable blocks…',
+    'Preserving original filenames, page numbers, and order…',
+    'Running section classification without altering source text…',
+    'Checking unassigned and ambiguous blocks…',
   ];
 
   function startLoadingMessages() {
@@ -86,6 +89,19 @@ const APP = (() => {
   function stopLoadingMessages() {
     clearInterval(loadingMsgTimer);
     loadingMsgTimer = null;
+  }
+
+  function setModeBadge(label) {
+    const el = document.getElementById('statusModeBadge');
+    if (el) el.textContent = label;
+  }
+
+  function setBlankModeVisibility(isBlank) {
+    isStructuredSession = !isBlank;
+    const treeBlock = document.getElementById('structureTreeBlock');
+    const missingWrap = document.getElementById('missingSectionsWrap');
+    if (treeBlock) treeBlock.classList.toggle('hidden', isBlank);
+    if (missingWrap) missingWrap.classList.toggle('hidden', isBlank);
   }
 
   // ── Initialization ─────────────────────────────────────────────
@@ -104,37 +120,74 @@ const APP = (() => {
     const templateParam = params.get('template') || '';
     const start = params.get('start') || '';
 
-    if (mode === 'blank') {
+    if (mode === 'structured') {
+      // Loaded from Guided 6-step Workflow via sessionStorage
+      let loadedPending = false;
+      try {
+        const raw = sessionStorage.getItem('researchai_pending_structured');
+        if (raw) {
+          sessionStorage.removeItem('researchai_pending_structured');
+          const parsed = JSON.parse(raw);
+          applyStructuringResult(parsed);
+          expandSidebar('left', true);
+          expandSidebar('right', true);
+          switchRightTabByName('mapping');
+          loadedPending = true;
+        }
+      } catch { /* ignore */ }
+      if (!loadedPending) {
+        setBlankModeVisibility(false);
+        expandSidebar('right', true);
+        switchRightTabByName('structure');
+      }
+    } else if (mode === 'blank') {
+      setBlankModeVisibility(true);
+      setModeBadge('Blank Editor');
       const targetTpl = templateParam || 'custom_blank';
-      await applyTemplateById(targetTpl, { insertSkeleton: Boolean(templateParam && templateParam !== 'custom_blank'), silent: true });
+      await applyTemplateById(targetTpl, {
+        insertSkeleton: Boolean(templateParam && templateParam !== 'custom_blank'),
+        silent: true,
+        isBlankFlow: !templateParam || templateParam === 'custom_blank',
+      });
       if (!templateParam || templateParam === 'custom_blank') {
         const docName = document.getElementById('docName');
         if (docName) docName.textContent = 'Untitled Document';
-        showToast('Blank document ready (offline-capable)', 'success');
       }
     } else if (mode === 'structure' || start === 'upload') {
+      setBlankModeVisibility(false);
+      setModeBadge('Structuring');
       if (templateParam) {
         await applyTemplateById(templateParam, { insertSkeleton: false, silent: true });
       }
       openSourcesAndStructure({ focusUpload: true });
-      showToast('Upload notes or click "Paste Unstructured Notes" to classify into a template.', 'info');
+      showToast('Upload notes, paste text, or load a sample dataset to structure.', 'info');
     } else if (mode === 'import') {
+      setBlankModeVisibility(true);
+      setModeBadge('Import Ready');
       openSourcesAndStructure({ focusUpload: false });
-      showToast('Click "Import Paper to Edit" in Sources (or File → Import) to load an existing document.', 'info');
+      switchLeftTab(document.getElementById('tab-sources'));
+      showToast('Click "Import Paper to Edit" under Sources to load a DOCX, PDF, MD, or TXT document.', 'info');
     } else if (start === 'paste') {
+      setBlankModeVisibility(false);
       openSourcesAndStructure({ focusUpload: false });
       openPasteNotesModal();
     } else if (start.startsWith('template-')) {
+      setBlankModeVisibility(false);
       const tplId = start.replace('template-', '');
       await applyTemplateById(tplId, { insertSkeleton: true, silent: false });
     } else if (start.startsWith('project-')) {
+      setBlankModeVisibility(true);
       loadProject(start.replace('project-', ''));
-    } else if (window.VERSIONS) {
-      const recovered = VERSIONS.recoverAutosave();
-      if (recovered) {
-        syncActionButtons(Boolean(EDITOR && EDITOR.getText().trim()));
+    } else {
+      // Default workspace launch keeps sidebars collapsed cleanly
+      const recovered = window.VERSIONS ? VERSIONS.recoverAutosave() : false;
+      if (recovered && EDITOR && EDITOR.getText().trim()) {
+        setBlankModeVisibility(true);
+        setModeBadge('Recovered Draft');
       } else {
-        await applyTemplateById('ieee', { insertSkeleton: false, silent: true });
+        setBlankModeVisibility(true);
+        setModeBadge('Blank Editor');
+        await applyTemplateById('custom_blank', { insertSkeleton: false, silent: true, isBlankFlow: true });
       }
     }
 
@@ -164,12 +217,20 @@ const APP = (() => {
       if (menubar && !menubar.contains(e.target)) {
         closeMenus();
       }
+      const overflowWrap = document.querySelector('.toolbar-overflow-wrap');
+      if (overflowWrap && !overflowWrap.contains(e.target)) {
+        closeToolbarOverflow();
+      }
     });
 
     const docName = document.getElementById('docName');
     if (docName) {
       docName.addEventListener('blur', () => {
         if (window.VERSIONS) VERSIONS.autosave();
+        const hdrLeft = document.getElementById('headerLeft');
+        if (hdrLeft && (!document.getElementById('headerTextInput')?.value?.trim())) {
+          hdrLeft.textContent = docName.textContent.trim() || 'Untitled Document';
+        }
       });
     }
 
@@ -211,31 +272,24 @@ const APP = (() => {
     const templateSel = document.getElementById('templateSelect');
     if (templateSel) {
       templateSel.addEventListener('change', () => {
-        const id = templateSel.value;
-        activeTemplateId = id;
+        activeTemplateId = templateSel.value;
         const tpl = getSelectedTemplate();
         if (tpl) {
           renderTemplateMeta(tpl);
           renderCitationRuleBox(tpl);
-          if (window.TREE) TREE.renderTemplateSections(tpl, currentAssignments);
-          renderMissingSections(computeMissingSections(tpl, currentAssignments));
+          if (isStructuredSession && window.TREE) {
+            TREE.renderTemplateSections(tpl, currentAssignments);
+            renderMissingSections(computeMissingSections(tpl, currentAssignments));
+          }
         }
-      });
-    }
-
-    const formatSel = document.getElementById('formatSelect');
-    if (formatSel) {
-      formatSel.addEventListener('change', () => {
-        showToast(`Citation format preference: ${formatSel.value.toUpperCase()}`);
       });
     }
   }
 
   function openSourcesAndStructure({ focusUpload = false } = {}) {
-    const shell = document.getElementById('workspaceShell');
-    if (shell) shell.classList.remove('left-collapsed', 'right-collapsed');
-    const sourcesTab = document.getElementById('tab-sources');
-    if (sourcesTab) switchLeftTab(sourcesTab);
+    expandSidebar('left', true);
+    expandSidebar('right', true);
+    switchLeftTab(document.getElementById('tab-sources'));
     switchRightTabByName('structure');
     if (window.innerWidth <= 768) toggleMobilePanel('left', true);
     if (focusUpload) {
@@ -253,51 +307,122 @@ const APP = (() => {
       document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open'));
       closeAiPopover();
       closeMenus();
+      closeToolbarOverflow();
       closeMobilePanels();
+      if (document.body.classList.contains('print-preview')) {
+        document.body.classList.remove('print-preview');
+      }
       if (window.EDITOR) EDITOR.closeFindBar();
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (window.VERSIONS) VERSIONS.autosave();
+      if (e.shiftKey) saveVersion();
+      else showToast('Saved locally', 'success');
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      printDocument();
+    } else if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+      e.preventDefault();
+      toggleSidebar('left');
     }
   }
 
-  // ── Menu Bar & Collapsible Sidebars ────────────────────────────
+  // ── Menu Bar & Overflow Popover ────────────────────────────────
   function toggleMenu(menuId, triggerEl) {
-    const group = document.getElementById(menuId) || triggerEl?.closest('.menu-group');
-    if (!group) return;
-    const wasOpen = group.classList.contains('open');
+    const dropdown = document.getElementById(menuId);
+    if (!dropdown) return;
+    const wasOpen = dropdown.classList.contains('open');
     closeMenus();
-    if (!wasOpen) group.classList.add('open');
+    closeToolbarOverflow();
+    if (!wasOpen) {
+      dropdown.classList.add('open');
+      if (triggerEl) triggerEl.classList.add('open');
+    }
   }
 
   function closeMenus() {
-    document.querySelectorAll('.menu-group.open').forEach(g => g.classList.remove('open'));
+    document.querySelectorAll('.menu-dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('.menu-trigger.open').forEach(t => t.classList.remove('open'));
+  }
+
+  function toggleToolbarOverflow(triggerEl) {
+    const menu = document.getElementById('toolbarOverflowMenu');
+    if (!menu) return;
+    const wasOpen = menu.classList.contains('open');
+    closeMenus();
+    closeToolbarOverflow();
+    if (!wasOpen) {
+      menu.classList.add('open');
+      if (triggerEl) triggerEl.setAttribute('aria-expanded', 'true');
+    }
+  }
+
+  function closeToolbarOverflow() {
+    document.getElementById('toolbarOverflowMenu')?.classList.remove('open');
+    document.getElementById('toolbarMoreBtn')?.setAttribute('aria-expanded', 'false');
+  }
+
+  // ── Sidebars & Print ───────────────────────────────────────────
+  function expandSidebar(side, expanded) {
+    const shell = document.getElementById('workspaceShell');
+    if (!shell) return;
+    const cls = side === 'left' ? 'left-collapsed' : 'right-collapsed';
+    shell.classList.toggle(cls, !expanded);
+    const btnId = side === 'left' ? 'toggleLeftSidebarBtn' : 'toggleRightSidebarBtn';
+    document.getElementById(btnId)?.setAttribute('aria-expanded', String(expanded));
   }
 
   function toggleSidebar(side) {
     const shell = document.getElementById('workspaceShell');
     if (!shell) return;
-    if (side === 'left') {
-      const collapsed = shell.classList.toggle('left-collapsed');
-      document.getElementById('toggleLeftSidebarBtn')?.setAttribute('aria-expanded', String(!collapsed));
-    } else if (side === 'right') {
-      const collapsed = shell.classList.toggle('right-collapsed');
-      document.getElementById('toggleRightSidebarBtn')?.setAttribute('aria-expanded', String(!collapsed));
+    const cls = side === 'left' ? 'left-collapsed' : 'right-collapsed';
+    const isCollapsedNow = shell.classList.toggle(cls);
+    const btnId = side === 'left' ? 'toggleLeftSidebarBtn' : 'toggleRightSidebarBtn';
+    document.getElementById(btnId)?.setAttribute('aria-expanded', String(!isCollapsedNow));
+  }
+
+  function printDocument() {
+    closeMenus();
+    closeToolbarOverflow();
+    window.print?.();
+  }
+
+  function togglePrintPreview() {
+    const on = document.body.classList.toggle('print-preview');
+    if (on) showToast('Print preview active — press Esc or Print View again to exit', 'info');
+  }
+
+  function openExportModal() {
+    closeMenus();
+    document.getElementById('exportModal')?.classList.add('open');
+  }
+
+  function openSettingsModal() {
+    closeMenus();
+    document.getElementById('settingsModal')?.classList.add('open');
+    checkHealth();
+  }
+
+  function openOptionalToolsModal(focus = 'review') {
+    closeMenus();
+    document.getElementById('optionalToolsModal')?.classList.add('open');
+    if (focus === 'qa') {
+      setTimeout(() => document.getElementById('chatInput')?.focus(), 80);
     }
   }
 
-  function switchToExportPanel() {
-    const shell = document.getElementById('workspaceShell');
-    if (shell) shell.classList.remove('right-collapsed');
-    switchRightTabByName('export');
-    if (window.innerWidth <= 768) toggleMobilePanel('right', true);
-  }
-
-  function openPageSetupModal() {
-    const shell = document.getElementById('workspaceShell');
-    if (shell) shell.classList.remove('right-collapsed');
+  function openPageSetupPanel() {
+    closeMenus();
+    expandSidebar('right', true);
     switchRightTabByName('format');
     if (window.innerWidth <= 768) toggleMobilePanel('right', true);
   }
 
   function openHelpModal() {
+    closeMenus();
     document.getElementById('helpModal')?.classList.add('open');
   }
 
@@ -308,8 +433,72 @@ const APP = (() => {
     showToast(`Word count: ${words.toLocaleString()} words · ${chars.toLocaleString()} characters`, 'info');
   }
 
-  // ── Health Check ───────────────────────────────────────────────
-  async function fetchHealthWithTimeout(timeoutMs = 10000) {
+  async function openRecentModal() {
+    closeMenus();
+    const savedList = document.getElementById('savedDocsModalList');
+    const samplesList = document.getElementById('samplesModalList');
+    if (savedList) {
+      const saved = JSON.parse(localStorage.getItem('researchai_projects') || '[]');
+      savedList.innerHTML = saved.length
+        ? saved.slice(0, 6).map(p => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px;border:1px solid var(--col-border);border-radius:var(--radius-xs);margin-bottom:6px;">
+              <div><strong>${escapeHtml(String(p.title || 'Untitled'))}</strong><div style="font-size:11px;color:var(--col-text-light);">${escapeHtml(String(p.updated || ''))}</div></div>
+              <button class="btn btn-secondary btn-xs" onclick="APP.loadProject('${escapeHtml(String(p.id))}'); APP.closeModal('recentOpenModal')">Open</button>
+            </div>
+          `).join('')
+        : '<div style="color:var(--col-text-muted);font-size:12px;">No saved local drafts yet.</div>';
+    }
+    if (samplesList) {
+      if (!samplesCache.length) {
+        try {
+          const r = await fetch('/api/samples');
+          const d = await r.json();
+          samplesCache = d.samples || [];
+        } catch { samplesCache = []; }
+      }
+      samplesList.innerHTML = samplesCache.length
+        ? samplesCache.map(s => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;border:1px solid var(--col-border);border-radius:var(--radius-xs);margin-bottom:6px;">
+              <div>
+                <strong>${escapeHtml(s.short_label)}</strong> <span style="font-size:10.5px;color:var(--col-primary);">[${escapeHtml(s.badge)}]</span>
+                <div style="font-size:11px;color:var(--col-text-muted);">${escapeHtml(s.description)}</div>
+              </div>
+              <button class="btn btn-primary btn-xs" onclick="APP.loadSampleIntoWorkspace('${escapeHtml(s.id)}')">Load &amp; Structure</button>
+            </div>
+          `).join('')
+        : '<div style="color:var(--col-text-muted);font-size:12px;">Unable to load demonstration samples.</div>';
+    }
+    document.getElementById('recentOpenModal')?.classList.add('open');
+  }
+
+  async function loadSampleIntoWorkspace(sampleId) {
+    closeModal('recentOpenModal');
+    showLoading('Loading demonstration sample…');
+    try {
+      const r = await fetch(`/api/samples/${encodeURIComponent(sampleId)}`);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Failed to load sample');
+      activeTemplateId = data.sample?.template_id || 'ieee';
+      const sel = document.getElementById('templateSelect');
+      if (sel) sel.value = activeTemplateId;
+
+      setDocumentText(data.merged_text || '', data.files || [], {
+        sessionId: data.session_id,
+        sessionToken: data.session_token,
+        blocks: data.blocks || [],
+      });
+      const docName = document.getElementById('docName');
+      if (docName && data.sample?.title) docName.textContent = data.sample.title;
+      hideLoading();
+      await structureResearchContent();
+    } catch (err) {
+      hideLoading();
+      showToast('Sample load error: ' + err.message, 'error');
+    }
+  }
+
+  // ── Gemini Health Status (Background / Settings Modal) ──────────
+  async function fetchHealthWithTimeout(timeoutMs = 8000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -325,33 +514,31 @@ const APP = (() => {
     const dot = document.getElementById('wsStatusDot');
     const text = document.getElementById('wsStatusText');
     try {
-      const { ok, data } = await fetchHealthWithTimeout(10000);
+      const { ok, data } = await fetchHealthWithTimeout(8000);
       if (ok && data.status === 'ok') {
         if (dot) dot.className = 'ws-status-dot';
-        if (text) text.textContent = data.model || 'Ready';
+        if (text) text.textContent = `Connected (${data.model || 'Gemini'})`;
       } else {
         if (dot) dot.className = 'ws-status-dot error';
-        if (text) text.textContent = data.configured === false ? 'Editor Only (No API Key)' : 'API Error';
+        if (text) text.textContent = data.configured === false ? 'Not configured (Native Mode Active)' : 'Unavailable';
       }
     } catch {
       if (dot) dot.className = 'ws-status-dot error';
-      if (text) text.textContent = 'Offline Editor';
+      if (text) text.textContent = 'Offline (Native Mode Active)';
     }
   }
 
   function syncActionButtons(hasEditorText = false) {
-    const hasContent = Boolean(hasEditorText || (rawDocText && rawDocText.trim()) || currentBlocks.length > 0);
-    const structureBtn = document.getElementById('structureResearchBtn');
-    if (structureBtn) structureBtn.disabled = false; // Allow click to guide user if empty
     const reassembleBtn = document.getElementById('reassembleBtn');
     if (reassembleBtn) reassembleBtn.disabled = currentBlocks.length === 0;
-    return hasContent;
+    return Boolean(hasEditorText || (rawDocText && rawDocText.trim()) || currentBlocks.length > 0);
   }
 
-  // ── Left & Right Sidebar Tabs ──────────────────────────────────
+  // ── Tabs ───────────────────────────────────────────────────────
   function switchLeftTab(tabEl) {
     if (!tabEl) return;
     const panelId = tabEl.dataset.panel;
+    expandSidebar('left', true);
     document.querySelectorAll('.ws-tab').forEach(t => {
       t.classList.remove('active');
       t.setAttribute('aria-selected', 'false');
@@ -365,6 +552,7 @@ const APP = (() => {
   function switchRightTab(tabEl) {
     if (!tabEl) return;
     const panelId = tabEl.dataset.rpanel;
+    expandSidebar('right', true);
     document.querySelectorAll('.ws-right-tab').forEach(t => {
       t.classList.remove('active');
       t.setAttribute('aria-selected', 'false');
@@ -380,7 +568,7 @@ const APP = (() => {
     if (tab) switchRightTab(tab);
   }
 
-  // ── Deterministic Template Library & Page Formatting ───────────
+  // ── Templates & Page Formatting ────────────────────────────────
   async function fetchTemplates() {
     try {
       const r = await fetch('/api/templates');
@@ -429,12 +617,17 @@ const APP = (() => {
     if (!box || !tpl) return;
     const cols = tpl.layout?.columns || 1;
     const pg = tpl.page?.size || 'A4';
-    const font = tpl.typography?.font_family || 'Georgia, serif';
-    const reqCount = (tpl.sections || []).filter(s => s.required).length;
+    const orient = tpl.page?.orientation || 'portrait';
+    const font = tpl.typography?.docx_font || tpl.typography?.font_family || 'Georgia';
+    const secs = tpl.sections || [];
+    const reqCount = secs.filter(s => s.required).length;
     box.innerHTML = `
       <div><strong>${escapeHtml(tpl.name)}</strong></div>
-      <div style="margin-top:2px;">${escapeHtml(pg)} · ${cols}-col · ${escapeHtml(font.split(',')[0])} ${tpl.typography?.body_size_pt || 11}pt · ${tpl.sections?.length || 0} sections (${reqCount} req)</div>
-      ${tpl.compliance_note ? `<div style="margin-top:4px;font-size:11px;color:var(--col-text-light);">${escapeHtml(tpl.compliance_note)}</div>` : ''}
+      <div style="margin-top:3px;color:var(--col-text-muted);">${escapeHtml(tpl.description || '')}</div>
+      <div style="margin-top:6px;font-size:11.5px;"><strong>Layout:</strong> ${escapeHtml(pg)} ${escapeHtml(orient)} · ${cols}-col · ${escapeHtml(font)} ${tpl.typography?.body_size_pt || 11}pt</div>
+      <div style="margin-top:6px;font-size:11.5px;"><strong>Sections (${secs.length} total, ${reqCount} req):</strong></div>
+      <div style="margin-top:3px;font-size:11px;color:var(--col-text-muted);">${secs.map(s => escapeHtml(s.label)).join(' → ')}</div>
+      ${tpl.compliance_note ? `<div style="margin-top:6px;font-size:10.5px;color:var(--col-text-light);">${escapeHtml(tpl.compliance_note)}</div>` : ''}
     `;
   }
 
@@ -444,17 +637,19 @@ const APP = (() => {
     const cite = tpl.citation_style || {};
     box.innerHTML = `
       <div><strong>${escapeHtml(cite.name || 'Standard')}</strong></div>
-      <div style="margin-top:4px;">In-text: <code>${escapeHtml(cite.in_text || '[1]')}</code></div>
-      <div style="margin-top:2px;">Bibliography: ${escapeHtml(cite.bibliography || '')}</div>
+      <div style="margin-top:4px;">In-text: <code>${escapeHtml(cite.in_text_rule || cite.in_text || '[1]')}</code></div>
+      <div style="margin-top:2px;">References: ${escapeHtml(cite.reference_rule || cite.bibliography || '')}</div>
     `;
     const formatSel = document.getElementById('formatSelect');
-    if (formatSel && cite.id) {
-      const optExists = Array.from(formatSel.options).some(o => o.value === cite.id);
-      formatSel.value = optExists ? cite.id : 'general';
+    if (formatSel && cite.name) {
+      const idGuess = cite.name.toLowerCase().includes('apa') ? 'apa'
+        : cite.name.toLowerCase().includes('acm') ? 'acm'
+        : cite.name.toLowerCase().includes('ieee') ? 'ieee' : 'general';
+      formatSel.value = idGuess;
     }
   }
 
-  async function applyTemplateById(templateId, { insertSkeleton = false, silent = false } = {}) {
+  async function applyTemplateById(templateId, { insertSkeleton = false, silent = false, isBlankFlow = false } = {}) {
     if (!templatesCache.length) await fetchTemplates();
     const tpl = templatesCache.find(t => t.id === templateId) || templatesCache[0];
     if (!tpl) return;
@@ -468,6 +663,7 @@ const APP = (() => {
     renderCitationRuleBox(tpl);
 
     if (insertSkeleton && window.EDITOR) {
+      setBlankModeVisibility(false);
       const titleText = document.getElementById('docName')?.textContent?.trim() || `${tpl.name} Draft`;
       const secsHtml = (tpl.sections || []).map(sec => {
         const tag = sec.required ? 'REQUIRED SECTION' : 'OPTIONAL SECTION';
@@ -478,13 +674,15 @@ const APP = (() => {
       if (docName && (!docName.textContent.trim() || docName.textContent.startsWith('Untitled'))) {
         docName.textContent = `${tpl.name} Draft`;
       }
+      if (window.TREE) TREE.renderTemplateSections(tpl, currentAssignments);
+      renderMissingSections(computeMissingSections(tpl, currentAssignments));
+    } else if (!isBlankFlow && isStructuredSession) {
+      if (window.TREE) TREE.renderTemplateSections(tpl, currentAssignments);
+      renderMissingSections(computeMissingSections(tpl, currentAssignments));
     }
 
-    if (window.TREE) TREE.renderTemplateSections(tpl, currentAssignments);
-    renderMissingSections(computeMissingSections(tpl, currentAssignments));
-
     if (!silent) {
-      showToast(`Template applied: ${tpl.name}`, 'success');
+      showToast(`Template applied: ${tpl.name} (existing text preserved)`, 'success');
     }
   }
 
@@ -494,7 +692,7 @@ const APP = (() => {
 
   function insertSelectedTemplateSkeleton() {
     const existing = EDITOR ? EDITOR.getText().trim() : '';
-    if (existing && !window.confirm('Replace current editor content with template section headings? Unsaved edits can still be undone or recovered via Version History.')) {
+    if (existing && !window.confirm('Insert template headings replacing current editor canvas? Unsaved edits remain recoverable via Version History.')) {
       return;
     }
     applyTemplateById(getActiveTemplateId(), { insertSkeleton: true, silent: false });
@@ -514,6 +712,7 @@ const APP = (() => {
     const setChk = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined) el.checked = Boolean(val); };
 
     setVal('pageSizeSelect', p.size || 'A4');
+    setVal('orientationSelect', (p.orientation || 'portrait').toLowerCase());
     setVal('columnLayoutSelect', String(l.columns || 1));
     setVal('marginTopInput', m.top ?? 25.4);
     setVal('marginBottomInput', m.bottom ?? 25.4);
@@ -525,7 +724,6 @@ const APP = (() => {
     setChk('showHeaderChk', hf.show_header !== false);
     setChk('showPageNumsChk', hf.show_page_numbers !== false);
 
-    syncPageVisualChrome(cfg);
     if (window.EDITOR && EDITOR.applyLayoutConfig) {
       EDITOR.applyLayoutConfig(cfg);
     }
@@ -534,7 +732,10 @@ const APP = (() => {
   function getLayoutConfig() {
     const base = currentLayoutConfig || getSelectedTemplate() || {};
     const pageSize = document.getElementById('pageSizeSelect')?.value || base.page?.size || 'A4';
+    const orientation = (document.getElementById('orientationSelect')?.value || base.page?.orientation || 'portrait').toLowerCase();
     const isLetter = pageSize === 'Letter';
+    const baseW = isLetter ? 215.9 : 210;
+    const baseH = isLetter ? 279.4 : 297;
     const cols = parseInt(document.getElementById('columnLayoutSelect')?.value || base.layout?.columns || '1', 10);
     const num = (id, fallback) => {
       const v = parseFloat(document.getElementById(id)?.value);
@@ -552,8 +753,9 @@ const APP = (() => {
     return {
       page: {
         size: pageSize,
-        width_mm: isLetter ? 215.9 : 210,
-        height_mm: isLetter ? 279.4 : 297,
+        orientation,
+        width_mm: orientation === 'landscape' ? baseH : baseW,
+        height_mm: orientation === 'landscape' ? baseW : baseH,
         margins_mm: {
           top: num('marginTopInput', 25.4),
           bottom: num('marginBottomInput', 25.4),
@@ -563,8 +765,10 @@ const APP = (() => {
       },
       typography: {
         font_family: fontSel,
+        docx_font: fontSel.split(',')[0].replace(/['"]/g, '').trim(),
         body_size_pt: bodyPt,
         line_spacing: Number.isFinite(lineSpacing) ? lineSpacing : 1.5,
+        paragraph_spacing_pt: num('paraSpacingInput', 6),
       },
       layout: {
         columns: cols === 2 ? 2 : 1,
@@ -584,7 +788,6 @@ const APP = (() => {
   function updateFormattingSettings() {
     const cfg = getLayoutConfig();
     currentLayoutConfig = cfg;
-    syncPageVisualChrome(cfg);
     if (window.EDITOR && EDITOR.applyLayoutConfig) {
       EDITOR.applyLayoutConfig(cfg);
     }
@@ -597,36 +800,18 @@ const APP = (() => {
     showToast(`Page layout set to ${cols === 2 ? 'Two-Column' : 'Single-Column'}`);
   }
 
-  function syncPageVisualChrome(cfg) {
-    const hf = cfg.header_footer || {};
-    const p = cfg.page || {};
-    const l = cfg.layout || {};
-    const hdrBar = document.getElementById('pageHeaderBar');
-    const hdrLeft = document.getElementById('headerLeft');
-    const hdrRight = document.getElementById('headerRight');
-    const ftrBar = document.getElementById('pageFooterBar');
-    const ftrLeft = document.getElementById('footerLeft');
-    const ftrCenter = document.getElementById('footerCenter');
-
-    if (hdrBar) hdrBar.style.display = hf.show_header === false ? 'none' : 'flex';
-    if (hdrLeft && hf.header_text !== undefined) {
-      hdrLeft.textContent = hf.header_text || document.getElementById('docName')?.textContent || 'ResearchAI Workspace';
-    }
-    if (hdrRight) hdrRight.textContent = `${p.size || 'A4'} · ${l.columns || 1}-col`;
-
-    if (ftrLeft) ftrLeft.textContent = hf.footer_text || '';
-    if (ftrCenter) ftrCenter.style.display = hf.show_page_numbers === false ? 'none' : '';
-    if (ftrBar) {
-      const hasAny = (hf.footer_text || '').trim() || hf.show_page_numbers !== false;
-      ftrBar.style.display = hasAny ? 'flex' : 'none';
-    }
+  function setOrientation(orient) {
+    const sel = document.getElementById('orientationSelect');
+    if (sel) sel.value = orient === 'landscape' ? 'landscape' : 'portrait';
+    updateFormattingSettings();
+    showToast(`Page orientation set to ${orient === 'landscape' ? 'Landscape' : 'Portrait'}`);
   }
 
   // ── Mode A: Blank Document ─────────────────────────────────────
   function newBlankDocument() {
     closeMenus();
     if (window.VERSIONS && VERSIONS.isDirty() && EDITOR && EDITOR.getText().trim()) {
-      if (!window.confirm('Start a new blank document? Unsaved changes will be cleared from the canvas (previous versions remain in Version History).')) {
+      if (!window.confirm('Start a new blank document? Unsaved edits remain recoverable via Version History.')) {
         return;
       }
     }
@@ -638,15 +823,16 @@ const APP = (() => {
     currentDuplicates = [];
     currentMissingSections = [];
     hideTraceBar();
+    setBlankModeVisibility(true);
+    setModeBadge('Blank Editor');
 
     if (window.AI) AI.setDocumentContext('', null);
     if (window.EDITOR) EDITOR.setRawHTML('<p></p>');
     const docName = document.getElementById('docName');
     if (docName) docName.textContent = 'Untitled Document';
 
-    applyTemplateById('custom_blank', { insertSkeleton: false, silent: true });
+    applyTemplateById('custom_blank', { insertSkeleton: false, silent: true, isBlankFlow: true });
     renderMappingPanel();
-    renderMissingSections([]);
     syncActionButtons(false);
     showToast('Opened new blank document', 'success');
   }
@@ -673,14 +859,14 @@ const APP = (() => {
       }
 
       setLoadingProgress(85);
-      if (window.EDITOR) {
-        EDITOR.setRawHTML(data.html || '<p></p>');
-      }
+      if (window.EDITOR) EDITOR.setRawHTML(data.html || '<p></p>');
       const docName = document.getElementById('docName');
       if (docName && data.title) docName.textContent = data.title;
 
       currentBlocks = [];
       currentAssignments = {};
+      setBlankModeVisibility(true);
+      setModeBadge('Imported Doc');
       setDocumentText(data.text || (EDITOR ? EDITOR.getText() : ''), []);
       if (window.VERSIONS) VERSIONS.autosave();
       hideLoading();
@@ -689,7 +875,7 @@ const APP = (() => {
       if (warnings.length > 0) {
         showImportWarningsModal(file.name, warnings);
       } else {
-        showToast(`Imported "${file.name}" cleanly without modifying original text.`, 'success');
+        showToast(`Imported "${file.name}" verbatim.`, 'success');
       }
     } catch (err) {
       hideLoading();
@@ -748,15 +934,23 @@ const APP = (() => {
     return Array.from(found);
   }
 
-  // ── Mode B: Source-Preserving Research Structuring ─────────────
+  // ── Structuring Modes (Native / Smart / Manual) ────────────────
+  function setStructuringMode(mode) {
+    if (['native', 'smart', 'manual'].includes(mode)) {
+      structuringMode = mode;
+      const radio = document.querySelector(`input[name="structureMode"][value="${mode}"]`);
+      if (radio) radio.checked = true;
+    }
+  }
+
   async function structureResearchContent() {
     const editorText = EDITOR ? EDITOR.getText().trim() : '';
     const uploadSess = window.UPLOAD ? UPLOAD.getSession() : {};
-    const hasSession = Boolean(uploadSess?.sessionId);
+    const hasSession = Boolean(uploadSess?.sessionId) || Boolean(window.AI && AI.getDocumentContext?.());
     const noteText = (rawDocText && rawDocText.trim()) ? rawDocText : editorText;
 
-    if (!hasSession && !noteText) {
-      showToast('Upload files or paste research notes first before structuring.', 'error');
+    if (!uploadSess?.sessionId && !noteText) {
+      showToast('Upload files, paste notes, or load a sample first.', 'error');
       openSourcesAndStructure({ focusUpload: true });
       return;
     }
@@ -764,17 +958,19 @@ const APP = (() => {
     const templateId = getActiveTemplateId();
     const docTitle = document.getElementById('docName')?.textContent?.trim() || '';
 
-    showLoading('Structuring your notes into template…');
-    setLoadingProgress(20);
+    showLoading(`Structuring with ${structuringMode.toUpperCase()} mode…`);
+    setLoadingProgress(25);
     startLoadingMessages();
 
     try {
       const payload = {
+        mode: structuringMode,
         template_id: templateId,
-        title: docTitle && docTitle !== 'Untitled Document' && docTitle !== 'Untitled Research Paper' ? docTitle : '',
+        title: docTitle && docTitle !== 'Untitled Document' ? docTitle : '',
       };
-      if (hasSession) {
+      if (uploadSess?.sessionId) {
         payload.session_id = uploadSess.sessionId;
+        payload.session_token = uploadSess.sessionToken;
       } else {
         payload.text = noteText;
       }
@@ -787,9 +983,8 @@ const APP = (() => {
 
       const blockCount = (res.blocks || []).length;
       const unassignedCount = (res.unassigned_ids || []).length;
-      const missingCount = (res.missing_sections || []).length;
-      const batchNote = res.batch_count > 1 ? ` across ${res.batch_count} batches` : '';
-      showToast(`Structured ${blockCount} source blocks${batchNote} · ${unassignedCount} unassigned · ${missingCount} missing sections`, 'success');
+      const latencyNote = res.latency_ms ? ` in ${res.latency_ms} ms` : '';
+      showToast(`Structured ${blockCount} blocks (${(res.mode_used || structuringMode).toUpperCase()}${latencyNote}) · ${unassignedCount} unassigned`, 'success');
     } catch (err) {
       stopLoadingMessages();
       hideLoading();
@@ -799,6 +994,11 @@ const APP = (() => {
 
   function applyStructuringResult(res) {
     if (!res) return;
+    setBlankModeVisibility(false);
+    const usedMode = (res.mode_used || structuringMode || 'native').toLowerCase();
+    setStructuringMode(usedMode);
+    setModeBadge(usedMode === 'native' ? 'Native Mode' : usedMode === 'smart' ? 'Smart Mode' : 'Manual Mode');
+
     activeTemplateId = res.template_id || activeTemplateId;
     const sel = document.getElementById('templateSelect');
     if (sel) sel.value = activeTemplateId;
@@ -813,9 +1013,7 @@ const APP = (() => {
     currentDuplicates = Array.isArray(res.duplicates) ? res.duplicates : [];
     currentMissingSections = res.missing_sections || [];
 
-    if (window.EDITOR) {
-      EDITOR.setRawHTML(res.assembled_html || '<p></p>');
-    }
+    if (window.EDITOR) EDITOR.setRawHTML(res.assembled_html || '<p></p>');
     const docName = document.getElementById('docName');
     if (docName && res.title) docName.textContent = res.title;
 
@@ -832,7 +1030,7 @@ const APP = (() => {
     if (window.VERSIONS) VERSIONS.autosave();
     syncActionButtons(true);
 
-    if (currentUnassignedIds.length > 0 || currentDuplicates.length > 0) {
+    if (currentUnassignedIds.length > 0 || currentDuplicates.length > 0 || usedMode === 'manual') {
       switchRightTabByName('mapping');
     }
   }
@@ -847,17 +1045,43 @@ const APP = (() => {
   function renderMissingSections(missing) {
     const el = document.getElementById('missingSectionsList');
     if (!el) return;
+    if (!isStructuredSession) {
+      el.innerHTML = '';
+      return;
+    }
     if (!missing || missing.length === 0) {
       el.innerHTML = '<div style="color:var(--col-success);font-size:12px;">All template sections have assigned content.</div>';
       return;
     }
     el.innerHTML = missing.map(m => `
-      <div class="missing-sec-item" style="padding:7px 9px;border-radius:var(--radius-sm);background:var(--col-bg-2);border-left:3px solid ${m.required ? 'var(--col-warning)' : 'var(--col-border-strong)'};margin-bottom:6px;font-size:12px;cursor:pointer;"
+      <div class="missing-sec-item" style="padding:7px 9px;border-radius:var(--radius-sm);background:var(--col-bg-2);border-left:3px solid ${m.required ? 'var(--col-warning)' : 'var(--col-border-2)'};margin-bottom:6px;font-size:12px;cursor:pointer;"
            onclick="if(window.TREE) TREE.scrollToSection('${escapeHtml(m.id)}', null, '${escapeHtml(m.label)}')">
         <div style="font-weight:600;color:var(--col-text);">${escapeHtml(m.label)} <span style="font-size:10px;opacity:0.75;">(${m.required ? 'Required' : 'Optional'})</span></div>
         ${m.description ? `<div style="font-size:11px;color:var(--col-text-muted);margin-top:2px;">${escapeHtml(m.description)}</div>` : ''}
       </div>
     `).join('');
+  }
+
+  // ── Drag-and-Drop & Block Mapping Review ───────────────────────
+  function onBlockDragStart(ev, bid) {
+    draggedBlockId = bid;
+    if (ev.dataTransfer) {
+      ev.dataTransfer.setData('text/plain', bid);
+      ev.dataTransfer.effectAllowed = 'move';
+    }
+  }
+
+  function allowDrop(ev) {
+    ev.preventDefault();
+    ev.currentTarget?.classList?.add('dragover');
+  }
+
+  function onSectionDrop(ev, sectionId) {
+    ev.preventDefault();
+    ev.currentTarget?.classList?.remove('dragover');
+    const bid = ev.dataTransfer?.getData('text/plain') || draggedBlockId;
+    draggedBlockId = '';
+    if (bid) reassignBlock(bid, sectionId);
   }
 
   function renderMappingPanel() {
@@ -870,12 +1094,11 @@ const APP = (() => {
 
     if (reassembleBtn) reassembleBtn.disabled = currentBlocks.length === 0;
 
-    // Duplicates alert
     const dupEntries = Array.isArray(currentDuplicates) ? currentDuplicates : [];
     if (dupEl) {
       if (dupEntries.length > 0) {
         dupEl.classList.remove('hidden');
-        dupEl.innerHTML = `<strong>Duplicate assignments detected:</strong> ${dupEntries.map(d => `<code>${escapeHtml(d.block_id || '')}</code> → ${(d.section_ids || []).map(s => escapeHtml(s)).join(', ')}`).join('; ')}. Adjust dropdowns below and click Reassemble.`;
+        dupEl.innerHTML = `<strong>Duplicate assignments:</strong> ${dupEntries.map(d => `<code>${escapeHtml(d.block_id || '')}</code> → ${(d.section_ids || []).map(s => escapeHtml(s)).join(', ')}`).join('; ')}. Adjust and click Reassemble.`;
       } else {
         dupEl.classList.add('hidden');
         dupEl.innerHTML = '';
@@ -883,12 +1106,14 @@ const APP = (() => {
     }
 
     if (!currentBlocks.length) {
-      if (mapEl) mapEl.innerHTML = '<div style="font-size:12px;color:var(--col-text-muted);">No source blocks mapped yet. Upload or paste notes and click "Structure Research Content".</div>';
+      if (mapEl) mapEl.innerHTML = '<div style="font-size:12px;color:var(--col-text-muted);">Structure source notes or load a sample to inspect block assignments.</div>';
       if (unassignedEl) unassignedEl.innerHTML = '<div style="font-size:12px;color:var(--col-text-muted);">No unassigned blocks.</div>';
       return;
     }
 
-    // Build reverse map blockId -> [sectionIds]
+    const blockLookup = {};
+    currentBlocks.forEach(b => { blockLookup[b.id] = b; });
+
     const blockToSections = {};
     Object.entries(currentAssignments).forEach(([secId, ids]) => {
       (ids || []).forEach(bid => {
@@ -897,66 +1122,77 @@ const APP = (() => {
       });
     });
 
-    const sectionOptions = (selectedSec) => {
-      const opts = [`<option value="__unassigned__"${!selectedSec ? ' selected' : ''}>— Unassigned —</option>`];
-      sections.forEach(s => {
-        opts.push(`<option value="${escapeHtml(s.id)}"${s.id === selectedSec ? ' selected' : ''}>${escapeHtml(s.label)}</option>`);
-      });
-      return opts.join('');
-    };
-
-    const assignedBlocks = currentBlocks.filter(b => (blockToSections[b.id] || []).length > 0);
-    if (mapEl) {
-      if (!assignedBlocks.length) {
-        mapEl.innerHTML = '<div style="font-size:12px;color:var(--col-text-muted);">No blocks currently assigned to template sections.</div>';
-      } else {
-        mapEl.innerHTML = assignedBlocks.map(b => {
-          const secs = blockToSections[b.id] || [];
-          const primarySec = secs[0] || '';
-          const meta = `${b.filename || b.source_file || 'Notes'}${b.page ? ` · p.${b.page}` : ''}`;
-          return `
-            <div class="map-block-card" data-map-block-id="${escapeHtml(b.id)}" style="padding:8px;border:1px solid var(--col-border);border-radius:var(--radius-sm);margin-bottom:8px;background:var(--col-bg);">
-              <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:var(--col-text-light);margin-bottom:4px;">
-                <code>${escapeHtml(b.id)}</code>
-                <span>${escapeHtml(meta)}</span>
-              </div>
-              <div style="font-size:12px;color:var(--col-text);margin-bottom:6px;line-height:1.45;">${escapeHtml((b.text || '').slice(0, 140))}${(b.text || '').length > 140 ? '…' : ''}</div>
-              <select class="input" style="font-size:11.5px;padding:4px 6px;" onchange="APP.reassignBlock('${escapeHtml(b.id)}', this.value)" aria-label="Section for ${escapeHtml(b.id)}">
-                ${sectionOptions(primarySec)}
-              </select>
-            </div>
-          `;
-        }).join('');
-      }
-    }
+    const sectionOptions = (selectedSec) => [
+      `<option value="__unassigned__"${!selectedSec ? ' selected' : ''}>— Unassigned —</option>`,
+      ...sections.map(s => `<option value="${escapeHtml(s.id)}"${s.id === selectedSec ? ' selected' : ''}>${escapeHtml(s.label)}</option>`),
+    ].join('');
 
     if (unassignedEl) {
       const unIds = currentBlocks.map(b => b.id).filter(id => !(blockToSections[id] || []).length);
       currentUnassignedIds = unIds;
-      if (!unIds.length) {
-        unassignedEl.innerHTML = '<div style="font-size:12px;color:var(--col-text-muted);">All source blocks are assigned.</div>';
-      } else {
-        unassignedEl.innerHTML = unIds.map(bid => {
-          const b = currentBlockMap[bid] || currentBlocks.find(x => x.id === bid) || { id: bid, text: '' };
-          const meta = `${b.filename || b.source_file || 'Notes'}${b.page ? ` · p.${b.page}` : ''}`;
-          return `
-            <div class="map-block-card" data-map-block-id="${escapeHtml(bid)}" style="padding:8px;border:1px solid var(--col-warning);border-radius:var(--radius-sm);margin-bottom:8px;background:rgba(245,158,11,0.06);">
-              <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--col-text-light);margin-bottom:4px;">
-                <code>${escapeHtml(bid)}</code><span>${escapeHtml(meta)}</span>
+      unassignedEl.innerHTML = `
+        <div class="mapping-dropzone" ondragover="APP.allowDrop(event)" ondragleave="this.classList.remove('dragover')" ondrop="APP.onSectionDrop(event, '__unassigned__')">
+          ${unIds.length ? unIds.map(bid => {
+            const b = blockLookup[bid] || { id: bid, text: '' };
+            const info = currentBlockMap[bid] || {};
+            const meta = `${b.filename || 'Notes'} · p.${b.page || 1} · pos ${(b.position ?? 0) + 1}`;
+            const cands = (b.candidate_sections || info.candidate_sections || []).map(c => `${c.label} (${c.score}%)`).join(', ');
+            return `
+              <div class="map-block-card" draggable="true" ondragstart="APP.onBlockDragStart(event, '${escapeHtml(bid)}')"
+                   data-map-block-id="${escapeHtml(bid)}" style="padding:8px;border:1px solid var(--col-warning);border-radius:var(--radius-xs);margin-bottom:6px;background:#fff;cursor:grab;">
+                <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--col-text-light);margin-bottom:3px;">
+                  <code>${escapeHtml(bid)} · ${escapeHtml((b.status || info.status || 'unassigned').toUpperCase())} (${b.confidence ?? info.confidence ?? 0}%)</code>
+                  <span>${escapeHtml(meta)}</span>
+                </div>
+                <div style="font-size:12px;color:var(--col-text);margin-bottom:4px;">${escapeHtml((b.text || '').slice(0, 140))}${(b.text || '').length > 140 ? '…' : ''}</div>
+                ${cands ? `<div style="font-size:10.5px;color:var(--col-text-muted);margin-bottom:4px;">Candidates: ${escapeHtml(cands)}</div>` : ''}
+                <select class="input" style="font-size:11.5px;padding:4px 6px;" onchange="APP.reassignBlock('${escapeHtml(bid)}', this.value)" aria-label="Assign ${escapeHtml(bid)}">
+                  ${sectionOptions('')}
+                </select>
               </div>
-              <div style="font-size:12px;color:var(--col-text);margin-bottom:6px;line-height:1.45;">${escapeHtml((b.text || '').slice(0, 160))}${(b.text || '').length > 160 ? '…' : ''}</div>
-              <select class="input" style="font-size:11.5px;padding:4px 6px;" onchange="APP.reassignBlock('${escapeHtml(bid)}', this.value)" aria-label="Assign ${escapeHtml(bid)} to section">
-                ${sectionOptions('')}
-              </select>
+            `;
+          }).join('') : '<div style="font-size:11.5px;color:var(--col-text-muted);">All blocks are assigned. Drop a card here to unassign.</div>'}
+        </div>
+      `;
+    }
+
+    if (mapEl) {
+      mapEl.innerHTML = sections.map(sec => {
+        const secBids = (currentAssignments[sec.id] || []).filter(bid => Boolean(blockLookup[bid]));
+        return `
+          <div class="mapping-dropzone" data-drop-section="${escapeHtml(sec.id)}"
+               ondragover="APP.allowDrop(event)"
+               ondragleave="this.classList.remove('dragover')"
+               ondrop="APP.onSectionDrop(event, '${escapeHtml(sec.id)}')">
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;margin-bottom:6px;color:var(--col-text);">
+              <span>${escapeHtml(sec.label)}</span>
+              <span style="font-weight:500;color:var(--col-text-light);">${secBids.length} blk</span>
             </div>
-          `;
-        }).join('');
-      }
+            ${secBids.map(bid => {
+              const b = blockLookup[bid];
+              const info = currentBlockMap[bid] || {};
+              const meta = `${b.filename || 'Notes'} · p.${b.page || 1} · ${b.confidence ?? info.confidence ?? 0}%`;
+              return `
+                <div class="map-block-card" draggable="true" ondragstart="APP.onBlockDragStart(event, '${escapeHtml(bid)}')"
+                     data-map-block-id="${escapeHtml(bid)}" style="padding:7px;border:1px solid var(--col-border);border-radius:var(--radius-xs);margin-bottom:5px;background:#fff;cursor:grab;">
+                  <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--col-text-light);margin-bottom:3px;">
+                    <code>${escapeHtml(bid)}</code>
+                    <span>${escapeHtml(meta)}</span>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--col-text);margin-bottom:4px;">${escapeHtml((b.text || '').slice(0, 120))}${(b.text || '').length > 120 ? '…' : ''}</div>
+                  <select class="input" style="font-size:11px;padding:3px 6px;" onchange="APP.reassignBlock('${escapeHtml(bid)}', this.value)" aria-label="Move ${escapeHtml(bid)}">
+                    ${sectionOptions(sec.id)}
+                  </select>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }).join('');
     }
   }
 
   function reassignBlock(blockId, newSectionId) {
-    // Remove from every existing section first so duplicates are resolved cleanly
     Object.keys(currentAssignments).forEach(secId => {
       currentAssignments[secId] = (currentAssignments[secId] || []).filter(id => id !== blockId);
     });
@@ -965,7 +1201,6 @@ const APP = (() => {
       currentAssignments[newSectionId].push(blockId);
     }
 
-    // Recompute duplicate check
     const seen = {};
     const dupMap = {};
     Object.entries(currentAssignments).forEach(([secId, ids]) => {
@@ -978,10 +1213,7 @@ const APP = (() => {
         }
       });
     });
-    currentDuplicates = Object.entries(dupMap).map(([bid, secs]) => ({
-      block_id: bid,
-      section_ids: secs,
-    }));
+    currentDuplicates = Object.entries(dupMap).map(([bid, secs]) => ({ block_id: bid, section_ids: secs }));
 
     const tpl = getSelectedTemplate();
     if (tpl) {
@@ -989,7 +1221,7 @@ const APP = (() => {
       renderMissingSections(computeMissingSections(tpl, currentAssignments));
     }
     renderMappingPanel();
-    showToast('Updated section mapping — click "Reassemble" to update the document.', 'info');
+    showToast('Updated section mapping — click Reassemble to update document.', 'info');
   }
 
   async function reassembleFromMapping() {
@@ -999,16 +1231,16 @@ const APP = (() => {
     }
     showLoading('Reassembling document from source mapping…');
     try {
-      const payload = {
+      const res = await AI.reassembleDocument({
         template_id: getActiveTemplateId(),
         blocks: currentBlocks,
         assignments: currentAssignments,
         title: document.getElementById('docName')?.textContent?.trim() || '',
-      };
-      const res = await AI.reassembleDocument(payload);
+      });
+      res.mode_used = structuringMode;
       applyStructuringResult(res);
       hideLoading();
-      showToast('Document reassembled deterministically from your section mapping.', 'success');
+      showToast('Document reassembled deterministically.', 'success');
     } catch (err) {
       hideLoading();
       showToast('Reassemble failed: ' + err.message, 'error');
@@ -1028,16 +1260,15 @@ const APP = (() => {
     const info = document.getElementById('traceBarInfo');
     if (info) {
       const blk = currentBlockMap[bid];
-      const preview = (blk?.text || blockEl.textContent || '').trim().slice(0, 90);
-      info.textContent = `Source: ${srcFile}${srcPage ? ` (p.${srcPage})` : ''} · Block ${bid} · "${preview}${preview.length >= 90 ? '…' : ''}"`;
+      const preview = (blk?.text || blockEl.textContent || '').trim().slice(0, 85);
+      info.textContent = `Source: ${srcFile}${srcPage ? ` (p.${srcPage})` : ''} · Block ${bid} · "${preview}${preview.length >= 85 ? '…' : ''}"`;
     }
     if (bar) bar.classList.remove('hidden');
   }
 
   function inspectSelectedTraceBlock() {
     if (!activeTraceBlockId) return;
-    const shell = document.getElementById('workspaceShell');
-    if (shell) shell.classList.remove('right-collapsed');
+    expandSidebar('right', true);
     switchRightTabByName('mapping');
     if (window.innerWidth <= 768) toggleMobilePanel('right', true);
 
@@ -1045,7 +1276,7 @@ const APP = (() => {
       const card = document.querySelector(`[data-map-block-id="${CSS.escape(activeTraceBlockId)}"]`);
       if (card) {
         card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        card.style.outline = '2px solid var(--col-accent)';
+        card.style.outline = '2px solid var(--col-primary)';
         setTimeout(() => { card.style.outline = ''; }, 2000);
       }
     }, 60);
@@ -1056,7 +1287,7 @@ const APP = (() => {
     activeTraceBlockId = '';
   }
 
-  // ── Optional Review / Preview Popover (Opt-in Only) ────────────
+  // ── Optional Review Popover / Quality Score / Q&A ──────────────
   function showFloatingAiButton() {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.toString().trim()) return;
@@ -1071,35 +1302,20 @@ const APP = (() => {
     const range = sel.getRangeAt(0);
     const rect = range.getBoundingClientRect();
 
-    popover.style.top = `${Math.min(window.innerHeight - 320, Math.max(10, rect.bottom + 8))}px`;
+    popover.style.top = `${Math.min(window.innerHeight - 300, Math.max(10, rect.bottom + 8))}px`;
     popover.style.left = `${Math.max(10, Math.min(window.innerWidth - 240, rect.left))}px`;
     popover.classList.remove('hidden');
   }
 
   async function aiAction(action) {
     closeAiPopover();
-    if (!selectedParaText) {
-      showToast('Select some text in the editor first', 'error');
-      return;
-    }
+    if (!selectedParaText) { showToast('Select some text first', 'error'); return; }
     if (window.EDITOR) EDITOR.restoreSelection();
-    const sectionName = detectSectionFromContext(selectedParaText);
-    await AI.rewriteSection(selectedParaText, action, sectionName);
+    await AI.rewriteSection(selectedParaText, action, 'section');
   }
 
   function closeAiPopover() {
     document.getElementById('aiPopover')?.classList.add('hidden');
-  }
-
-  function detectSectionFromContext(text) {
-    const lower = text.toLowerCase();
-    if (lower.includes('method') || lower.includes('procedure')) return 'Methodology';
-    if (lower.includes('result') || lower.includes('accuracy') || lower.includes('performance')) return 'Results';
-    if (lower.includes('discuss') || lower.includes('implication')) return 'Discussion';
-    if (lower.includes('conclude') || lower.includes('conclusion')) return 'Conclusion';
-    if (lower.includes('introduc') || lower.includes('background')) return 'Introduction';
-    if (lower.includes('related') || lower.includes('literature')) return 'Literature Review';
-    return 'section';
   }
 
   function applyAiResult() {
@@ -1108,17 +1324,15 @@ const APP = (() => {
     const mode = AI.getInsertMode ? AI.getInsertMode() : 'replace-selection';
     if (window.EDITOR) EDITOR.insertAiResult(result, mode);
     closeModal('aiResultModal');
-    showToast('Approved suggestion applied to document.', 'success');
+    showToast('Approved suggestion applied.', 'success');
   }
 
-  // Fallback handler if any legacy outline node triggers section scroll
   function generateSection(sectionId, sectionLabel) {
     if (window.TREE) TREE.scrollToSection(sectionId, null, sectionLabel);
   }
 
-  // ── Secondary Tools: Chat, Quality Score, Citations ────────────
   async function quickChat(message) {
-    switchRightTabByName('tools');
+    openOptionalToolsModal('qa');
     const input = document.getElementById('chatInput');
     if (input) input.value = message;
     await sendChat();
@@ -1148,15 +1362,9 @@ const APP = (() => {
 
   async function scoreDocument() {
     const text = EDITOR ? EDITOR.getText() : '';
-    if (!text.trim()) {
-      showToast('Add or structure document content first', 'error');
-      return;
-    }
-    switchRightTabByName('tools');
-    const scoreContent = document.getElementById('scoreContent');
-    if (scoreContent) scoreContent.classList.remove('hidden');
+    if (!text.trim()) { showToast('Add or structure document content first', 'error'); return; }
+    document.getElementById('scoreContent')?.classList.remove('hidden');
     showToast('Analyzing draft quality…', 'info');
-
     try {
       const score = await AI.getQualityScore(text);
       renderQualityScore(score);
@@ -1172,21 +1380,16 @@ const APP = (() => {
     if (ring) ring.style.setProperty('--score', overall);
     const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     setText('scoreVal', overall);
-    setText('scoreGrade', data.grade || getGrade(overall));
+    setText('scoreGrade', data.grade || '—');
     setText('scoreReadiness', data.journal_readiness || '');
     setText('acceptanceChance', data.estimated_acceptance_chance || '');
-
     const barsEl = document.getElementById('scoreBars');
     if (barsEl && data.breakdown) {
       const bars = [
         { label: 'Structure', val: data.breakdown.structure_completeness, max: 15 },
         { label: 'Citations', val: data.breakdown.citation_quality, max: 10 },
-        { label: 'Novelty', val: data.breakdown.novelty, max: 15 },
-        { label: 'Grammar', val: data.breakdown.grammar_language, max: 10 },
-        { label: 'Academic Tone', val: data.breakdown.academic_tone, max: 10 },
         { label: 'Methodology', val: data.breakdown.methodology, max: 15 },
         { label: 'Results', val: data.breakdown.result_clarity, max: 10 },
-        { label: 'Flow', val: data.breakdown.logical_flow, max: 10 },
       ];
       barsEl.innerHTML = bars.map(b => `
         <div class="score-bar-item">
@@ -1194,49 +1397,23 @@ const APP = (() => {
           <div class="score-bar-track"><div class="score-bar-fill" style="width:${b.max > 0 ? ((b.val || 0) / b.max * 100) : 0}%;"></div></div>
         </div>`).join('');
     }
-
     const strengthsEl = document.getElementById('strengthsList');
-    if (strengthsEl) {
-      const strengths = data.strengths || data.feedback || [];
-      strengthsEl.innerHTML = strengths.map(s => `<li class="feedback-item">${escapeHtml(s)}</li>`).join('');
-    }
-
+    if (strengthsEl) strengthsEl.innerHTML = (data.strengths || []).map(s => `<li class="feedback-item">${escapeHtml(s)}</li>`).join('');
     const recsEl = document.getElementById('recommendationsList');
     if (recsEl) {
-      const recs = data.recommendations || data.critical_issues?.map(i => ({ priority: 'High', action: i })) || [];
-      recsEl.innerHTML = recs.map(r => {
-        const prio = (r.priority || 'Medium').toLowerCase();
-        return `<div class="rec-card ${escapeHtml(prio)}">
-          <span class="rec-priority ${escapeHtml(prio)}">${escapeHtml(r.priority || 'Medium')}</span>
-          <div class="rec-text">${escapeHtml(r.action || r)}${r.section ? ` <em style="color:var(--col-text-light);">(${escapeHtml(r.section)})</em>` : ''}</div>
-        </div>`;
-      }).join('');
+      recsEl.innerHTML = (data.recommendations || []).map(r => `<div class="rec-card">${escapeHtml(r.action || r)}</div>`).join('');
     }
-  }
-
-  function getGrade(score) {
-    if (score >= 90) return 'A+';
-    if (score >= 85) return 'A';
-    if (score >= 80) return 'B+';
-    if (score >= 70) return 'B';
-    if (score >= 60) return 'C';
-    if (score >= 50) return 'D';
-    return 'F';
   }
 
   async function convertCitations(type) {
     const text = EDITOR ? EDITOR.getText() : '';
     if (!text.trim()) { showToast('Nothing to convert yet', 'error'); return; }
-    const actionMap = {
-      'apa-ieee': 'convert_apa_ieee',
-      'ieee-apa': 'convert_ieee_apa',
-      'apa-nature': 'convert_apa_nature',
-    };
+    const actionMap = { 'apa-ieee': 'convert_apa_ieee', 'ieee-apa': 'convert_ieee_apa' };
     showToast('Preparing citation preview…', 'info');
     await AI.rewriteSection(text, actionMap[type] || 'convert_apa_ieee', 'References');
   }
 
-  // ── Save Version Modal ─────────────────────────────────────────
+  // ── Version & Paste Modals ─────────────────────────────────────
   function saveVersion() {
     document.getElementById('saveVersionModal')?.classList.add('open');
     const input = document.getElementById('versionNameInput');
@@ -1253,7 +1430,6 @@ const APP = (() => {
     closeModal('saveVersionModal');
   }
 
-  // ── Paste Notes Modal (Mode B) ─────────────────────────────────
   function openPasteNotesModal() {
     closeMenus();
     const modal = document.getElementById('pasteNotesModal');
@@ -1265,17 +1441,12 @@ const APP = (() => {
   async function confirmPasteNotes(runStructuring = false) {
     const input = document.getElementById('pasteNotesInput');
     const text = input?.value?.trim() || '';
-    if (!text) {
-      showToast('Please paste some research notes first', 'error');
-      return;
-    }
-
+    if (!text) { showToast('Please paste some research notes first', 'error'); return; }
     if (window.EDITOR) EDITOR.setMarkdownContent(text);
     setDocumentText(text, [], null);
     if (window.VERSIONS) VERSIONS.autosave();
     closeModal('pasteNotesModal');
     if (input) input.value = '';
-
     if (runStructuring) {
       await structureResearchContent();
     } else {
@@ -1283,7 +1454,6 @@ const APP = (() => {
     }
   }
 
-  // ── Project Loader ─────────────────────────────────────────────
   function loadProject(projectId) {
     try {
       const saved = JSON.parse(localStorage.getItem('researchai_projects') || '[]');
@@ -1296,24 +1466,8 @@ const APP = (() => {
           setDocumentText(EDITOR.getText(), []);
         }
         showToast(`Opened project: ${found.title}`, 'success');
-        return;
       }
     } catch { /* ignore */ }
-
-    const sampleDocs = {
-      '1': { title: 'Deep Learning for Medical Imaging', tpl: 'ieee', body: '<h1>Deep Learning for Medical Imaging</h1><h2>Abstract</h2><p>Sample project draft. Upload or paste your notes to structure content.</p>' },
-      '2': { title: 'Systematic Review: NLP in Education', tpl: 'apa', body: '<h1>Systematic Review: NLP in Education</h1><h2>Abstract</h2><p>Sample systematic review workspace draft.</p>' },
-      '3': { title: 'CRISPR Gene Editing: A Survey', tpl: 'literature_review', body: '<h1>CRISPR Gene Editing: A Survey</h1><h2>Abstract</h2><p>Sample literature survey workspace draft.</p>' },
-    };
-    const sample = sampleDocs[String(projectId)];
-    if (sample) {
-      const docName = document.getElementById('docName');
-      if (docName) docName.textContent = sample.title;
-      if (window.EDITOR) EDITOR.setRawHTML(sample.body);
-      setDocumentText(EDITOR ? EDITOR.getText() : '', []);
-      applyTemplateById(sample.tpl, { insertSkeleton: false, silent: true });
-      showToast(`Loaded project: ${sample.title}`, 'info');
-    }
   }
 
   // ── Mobile Panel Drawers ───────────────────────────────────────
@@ -1348,27 +1502,8 @@ const APP = (() => {
     document.getElementById(id)?.classList.remove('open');
   }
 
-  // ── Homepage Utility ───────────────────────────────────────────
   function initHomePage() {
-    checkHealthHome();
-  }
-
-  async function checkHealthHome() {
-    const dot = document.getElementById('statusDot');
-    const text = document.getElementById('statusText');
-    try {
-      const { ok, data } = await fetchHealthWithTimeout(10000);
-      if (ok && data.status === 'ok') {
-        if (dot) dot.className = 'ws-status-dot';
-        if (text) text.textContent = data.model || 'Ready';
-      } else {
-        if (dot) dot.className = 'ws-status-dot error';
-        if (text) text.textContent = data.configured === false ? 'Editor Ready (No API Key)' : 'API Error';
-      }
-    } catch {
-      if (dot) dot.className = 'ws-status-dot error';
-      if (text) text.textContent = 'Offline Editor';
-    }
+    // Homepage initializes its own grids inline; keep method exported for bootstrap compat
   }
 
   return {
@@ -1378,12 +1513,22 @@ const APP = (() => {
     syncActionButtons,
     toggleMenu,
     closeMenus,
+    toggleToolbarOverflow,
+    closeToolbarOverflow,
     toggleSidebar,
+    printDocument,
+    togglePrintPreview,
+    openExportModal,
+    openSettingsModal,
+    openRecentModal,
+    loadSampleIntoWorkspace,
+    openOptionalToolsModal,
     switchLeftTab,
     switchRightTab,
     switchRightTabByName,
-    switchToExportPanel,
-    openPageSetupModal,
+    switchToExportPanel: openExportModal,
+    openPageSetupPanel,
+    openPageSetupModal: openPageSetupPanel,
     openHelpModal,
     showWordCountToast,
     newBlankDocument,
@@ -1395,8 +1540,13 @@ const APP = (() => {
     applyLayoutConfig,
     updateFormattingSettings,
     setColumns,
+    setOrientation,
     setDocumentText,
+    setStructuringMode,
     structureResearchContent,
+    onBlockDragStart,
+    allowDrop,
+    onSectionDrop,
     reassignBlock,
     reassembleFromMapping,
     inspectSelectedTraceBlock,

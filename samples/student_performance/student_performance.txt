@@ -1,0 +1,13 @@
+[DEMONSTRATION SAMPLE DATA — Predictive Modeling of Undergraduate Student Performance]
+
+The gradient boosting classifier achieved 88.5% accuracy and an F1 score of 0.87 across 5-fold stratified cross-validation, outperforming the logistic regression baseline (79.2% accuracy) by 9.3 percentage points.
+
+Limitations of this retrospective analysis include single-institution enrollment bias and unmeasured external socioeconomic stressors that may limit generalizability across community colleges.
+
+In this study, we investigate whether early LMS engagement logs predict final semester pass/fail risk among 640 first-year engineering undergraduates without relying on demographic attributes.
+
+Prior work by Alvarez et al. (2022) and Kim (2023) demonstrated that assignment submission regularity correlates strongly with course completion, yet few studies isolated Week 1 to Week 4 behavioral features.
+
+We extracted 14 anonymized activity features per student, imputed missing quiz latencies using training-fold medians, and trained regularized logistic regression and gradient boosted decision trees using scikit-learn.
+
+Overall results demonstrate that early behavioral engagement flags high-risk learners four weeks before midterm exams. Future work will test advisor outreach interventions in a randomized trial.

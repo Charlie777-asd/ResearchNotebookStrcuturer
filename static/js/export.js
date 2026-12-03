@@ -547,6 +547,29 @@ ${bibCmd}
     return name.replace(/[^a-z0-9_\-. ]/gi, '_').replace(/\s+/g, '_').slice(0, 60);
   }
 
-  return { toPDF, toDOCX, toMarkdown, toHTML, toTXT, toLaTeX };
+  async function toRTF() {
+    showToast('⏳ Generating RTF…', 'info');
+    try {
+      const response = await fetch('/api/export/rtf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: getDocTitle(),
+          html: getEditorHTML(),
+        })
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${response.status}`);
+      }
+      const blob = await response.blob();
+      downloadBlob(blob, `${sanitizeFilename(getDocTitle())}.rtf`);
+      showToast('✅ RTF document downloaded!', 'success');
+    } catch (err) {
+      showToast('❌ RTF export failed: ' + err.message, 'error');
+    }
+  }
+
+  return { toPDF, toDOCX, toRTF, toMarkdown, toHTML, toTXT, toLaTeX };
 })();
 window.EXPORT = EXPORT;
