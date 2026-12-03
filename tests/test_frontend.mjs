@@ -579,24 +579,27 @@ test('EXPORT DOM-based Markdown & LaTeX honor headings, tables, and export optio
   assert.doesNotMatch(texFile.content, /\\bibliography\{references\}/);
 });
 
-test('HTML, CSS & JS static integration checks (4 primary actions, guided workflow, collapsed sidebars, bottom bar)', () => {
+test('HTML, CSS & JS static integration checks (upload hero, 3-step workflow, 7-menu bar, collapsed sidebars)', () => {
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const wsHtml = fs.readFileSync(path.join(ROOT, 'workspace.html'), 'utf8');
   const wsCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'workspace.css'), 'utf8');
   const stylesCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'styles.css'), 'utf8');
   const appJs = fs.readFileSync(path.join(ROOT, 'static', 'js', 'app.js'), 'utf8');
 
-  // Homepage: 4 primary actions, Try a Sample, Template gallery, Guided 6-step workflow, XSS escaping
-  assert.match(indexHtml, /id="actionBlankBtn"/);
+  // Homepage: primary upload hero, paste notes, secondary actions, 3-step guided workflow, gold accents
+  assert.match(indexHtml, /id="uploadHeroCard"/);
+  assert.match(indexHtml, /id="homeFileInput"/);
+  assert.match(indexHtml, /id="homePasteInput"/);
+  assert.match(indexHtml, /id="startStructuringBtn"/);
   assert.match(indexHtml, /id="actionImportBtn"/);
-  assert.match(indexHtml, /id="actionStructureBtn"/);
-  assert.match(indexHtml, /id="actionTemplatesBtn"/);
   assert.match(indexHtml, /id="samplesGrid"/);
   assert.match(indexHtml, /id="guidedWorkflowModal"/);
+  assert.match(indexHtml, /gwTemplateCardsGrid/);
   assert.match(indexHtml, /escapeHtml\(String\(p\.title/);
-  // Workspace: collapsed sidebars by default, bottom status bar, overflow toolbar, mobile drawers, print rules
+  // Workspace: collapsed sidebars by default, 7 menus (File..Help), bottom status bar, overflow toolbar
   assert.match(wsHtml, /class="workspace-shell left-collapsed right-collapsed"/);
   assert.match(wsHtml, /id="wsMenubar"/);
+  assert.doesNotMatch(wsHtml, /id="menu-tools"/);
   assert.match(wsHtml, /id="toolbarMoreBtn"/);
   assert.match(wsHtml, /id="wsStatusBar"/);
   assert.match(wsHtml, /id="orientationSelect"/);
@@ -607,15 +610,11 @@ test('HTML, CSS & JS static integration checks (4 primary actions, guided workfl
   assert.match(wsCss, /\.ws-left\.mobile-open/);
   assert.match(wsCss, /\.ws-right\.mobile-open/);
   assert.match(wsCss, /@media print/);
-  // Modes, menu close fix (.menu-dropdown.open), and dirty protection in app.js
-  assert.match(appJs, /mode === 'blank'/);
-  assert.match(appJs, /mode === 'structure'/);
-  assert.match(appJs, /mode === 'import'/);
+  assert.match(stylesCss, /--col-gold/);
+  assert.match(appJs, /closeMobilePanels\(\)/);
   assert.match(appJs, /mode === 'structured'/);
   assert.match(appJs, /menu-dropdown\.open/);
   assert.match(appJs, /beforeunload/);
-  assert.match(stylesCss, /#toast\.toast-success/);
-  assert.match(stylesCss, /#toast\.toast-error/);
 });
 
 test('EDITOR formatting controls, zoom sync, landscape layout, page break, and getCleanHTML', () => {

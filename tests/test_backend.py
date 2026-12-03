@@ -747,6 +747,23 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertEqual(r_rtf.status_code, 200)
         self.assertTrue(r_rtf.data.startswith(b"{\\rtf1"))
 
+    def test_guided_step1_edited_blocks_roundtrip_native_without_gemini(self):
+        server.GEMINI_API_KEY = ""
+        edited_blocks = [
+            {"id": "B1", "text": "Abstract: Corrected OCR value is 98.1% F1 across 5 folds.", "filename": "scan.pdf", "page": 1, "position": 0},
+            {"id": "B2", "text": "Methodology: We filtered salt-and-pepper noise using median blur.", "filename": "scan.pdf", "page": 2, "position": 1},
+        ]
+        r = self.client.post(
+            "/api/structure-research",
+            json={"mode": "native", "template_id": "ieee", "title": "Edited Scan Study", "blocks": edited_blocks},
+        )
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["mode_used"], "native")
+        self.assertIn("98.1% F1 across 5 folds", body["assembled_html"])
+        self.assertIn('data-source="scan.pdf" data-page="2"', body["assembled_html"])
+        self.assertTrue(body["all_blocks_accounted"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

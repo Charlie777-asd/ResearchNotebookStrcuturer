@@ -131,13 +131,16 @@ body {
 .ws-logo-icon {
   width: 28px;
   height: 28px;
-  background: var(--grad-primary);
+  background: #0F172A;
+  color: #F6E3A6;
+  border: 1.5px solid #C59B27;
   border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-family: var(--font-heading);
+  font-weight: 700;
   font-size: 14px;
-  box-shadow: 0 2px 8px rgba(37,99,235,0.30);
   flex-shrink: 0;
   position: relative;
   overflow: hidden;
@@ -156,7 +159,7 @@ body {
   color: var(--col-text);
   letter-spacing: -0.03em;
 }
-.ws-logo-text span { color: var(--col-primary); }
+.ws-logo-text span { color: var(--col-gold); }
 
 .ws-divider {
   width: 1px;

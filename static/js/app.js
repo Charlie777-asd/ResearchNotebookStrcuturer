@@ -111,6 +111,7 @@ const APP = (() => {
     if (window.VERSIONS) VERSIONS.init();
     if (window.TREE) TREE.renderDefault();
 
+    closeMobilePanels();
     bindWorkspaceEvents();
     checkHealth();
     await fetchTemplates();
@@ -121,24 +122,21 @@ const APP = (() => {
     const start = params.get('start') || '';
 
     if (mode === 'structured') {
-      // Loaded from Guided 6-step Workflow via sessionStorage
+      // Loaded from Guided 3-step Workflow — keep sidebars collapsed by default cleanly
       let loadedPending = false;
       try {
         const raw = sessionStorage.getItem('researchai_pending_structured');
         if (raw) {
           sessionStorage.removeItem('researchai_pending_structured');
           const parsed = JSON.parse(raw);
-          applyStructuringResult(parsed);
-          expandSidebar('left', true);
-          expandSidebar('right', true);
-          switchRightTabByName('mapping');
+          applyStructuringResult(parsed, { keepCollapsed: true });
           loadedPending = true;
         }
       } catch { /* ignore */ }
       if (!loadedPending) {
         setBlankModeVisibility(false);
         expandSidebar('right', true);
-        switchRightTabByName('structure');
+        switchRightTabByName('mapping');
       }
     } else if (mode === 'blank') {
       setBlankModeVisibility(true);
@@ -564,7 +562,8 @@ const APP = (() => {
   }
 
   function switchRightTabByName(panelId) {
-    const tab = document.querySelector(`.ws-right-tab[data-rpanel="${panelId}"]`);
+    const resolved = panelId === 'structure' ? 'mapping' : panelId;
+    const tab = document.querySelector(`.ws-right-tab[data-rpanel="${resolved}"]`);
     if (tab) switchRightTab(tab);
   }
 
@@ -992,7 +991,7 @@ const APP = (() => {
     }
   }
 
-  function applyStructuringResult(res) {
+  function applyStructuringResult(res, { keepCollapsed = false } = {}) {
     if (!res) return;
     setBlankModeVisibility(false);
     const usedMode = (res.mode_used || structuringMode || 'native').toLowerCase();
@@ -1030,7 +1029,7 @@ const APP = (() => {
     if (window.VERSIONS) VERSIONS.autosave();
     syncActionButtons(true);
 
-    if (currentUnassignedIds.length > 0 || currentDuplicates.length > 0 || usedMode === 'manual') {
+    if (!keepCollapsed && (currentUnassignedIds.length > 0 || currentDuplicates.length > 0 || usedMode === 'manual')) {
       switchRightTabByName('mapping');
     }
   }

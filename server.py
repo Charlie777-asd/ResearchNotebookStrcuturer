@@ -17,7 +17,7 @@ import requests as req_lib
 import urllib3.util.connection as urllib3_cn
 
 from templates_library import list_templates, get_template
-from native_classifier import classify_source_blocks_native
+from native_classifier import classify_source_blocks_native, detect_block_heading
 from samples_library import list_samples, get_sample, get_sample_file_path
 from structuring_engine import (
     extract_source_blocks,
@@ -1121,8 +1121,38 @@ def structure_research():
 
     raw_text = str(body.get("text") or "").strip()
     sources = body.get("sources") if isinstance(body.get("sources"), list) else None
+    provided_blocks = body.get("blocks") if isinstance(body.get("blocks"), list) else None
 
-    if session_data and not raw_text and not sources:
+    if provided_blocks:
+        blocks = []
+        active_hd_by_file = {}
+        for pos, pb in enumerate(provided_blocks):
+            if not isinstance(pb, dict):
+                continue
+            txt = str(pb.get("text") or "").strip()
+            if not txt:
+                continue
+            fname = str(pb.get("filename") or pb.get("source_file") or "Source Notes")
+            bid = str(pb.get("id") or f"B{pos + 1}")
+            hd_here, is_hd_only = detect_block_heading(txt)
+            eff_hd = hd_here or active_hd_by_file.get(fname, "")
+            active_hd_by_file[fname] = eff_hd
+            blocks.append({
+                "id": bid,
+                "text": txt,
+                "filename": fname,
+                "position": int(pb.get("position", pos)),
+                "page": int(pb.get("page") or 1),
+                "detected_heading": eff_hd,
+                "is_heading_only": is_hd_only,
+                "candidate_sections": [],
+                "classification_score": 0.0,
+                "confidence": 0,
+                "status": "pending",
+                "word_count": len(re.findall(r"\w+", txt)),
+                "char_count": len(txt),
+            })
+    elif session_data and not raw_text and not sources:
         blocks = session_data.get("blocks") or extract_source_blocks(
             sources=session_data.get("sources"),
             raw_text=session_data.get("text", ""),

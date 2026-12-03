@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="ResearchAI Workspace — Google Docs-inspired academic document editor with offline editing, deterministic templates, and AI-independent research structuring.">
+  <meta name="description" content="ResearchAI Workspace — Integrated Google Docs-inspired editor for structured research manuscripts.">
   <title>ResearchAI Workspace</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563EB'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='34' fill='white'%3E%E2%9A%9B%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230F172A'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%23C59B27' stroke-width='2.5'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='30' fill='%23F6E3A6'%3ER%3C/text%3E%3C/svg%3E">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.6.0/jspdf.plugin.autotable.min.js" defer></script>
@@ -22,12 +22,12 @@
 <div class="workspace-shell left-collapsed right-collapsed" id="workspaceShell">
 
   <!-- ══════════════════════════════════════════════════════════
-       TOP HEADER & MENU BAR
+       TOP BAR & 7-MENU GOOGLE DOCS BAR
   ═══════════════════════════════════════════════════════════ -->
   <header class="ws-top-chrome" role="banner">
     <div class="ws-header">
       <a href="/" class="ws-logo" aria-label="ResearchAI Home">
-        <div class="ws-logo-icon" aria-hidden="true">⚛</div>
+        <div class="ws-logo-icon" aria-hidden="true">R</div>
         <span class="ws-logo-text">Research<span>AI</span></span>
       </a>
 
@@ -50,40 +50,35 @@
         <button class="btn btn-ghost btn-xs ws-collapse-btn" id="toggleLeftSidebarBtn"
                 onclick="APP.toggleSidebar('left')" title="Toggle Outline &amp; Sources (Ctrl+\)" aria-label="Toggle left sidebar" aria-expanded="false">◧ Outline</button>
         <button class="btn btn-ghost btn-xs ws-collapse-btn" id="toggleRightSidebarBtn"
-                onclick="APP.toggleSidebar('right')" title="Toggle Templates, Structuring &amp; Page Setup" aria-label="Toggle right sidebar" aria-expanded="false">◨ Panels</button>
+                onclick="APP.toggleSidebar('right')" title="Toggle Mapping, Templates &amp; Page Setup" aria-label="Toggle right sidebar" aria-expanded="false">◨ Panels</button>
 
         <button class="btn btn-ghost btn-sm ws-mobile-toggle" id="mobileLeftBtn"
-                onclick="APP.toggleMobilePanel('left')" aria-label="Toggle document outline sidebar"
+                onclick="APP.toggleMobilePanel('left')" aria-label="Toggle outline sidebar"
                 aria-expanded="false" aria-controls="wsLeftSidebar">☰ Outline</button>
 
         <button class="btn btn-primary btn-sm" id="headerExportBtn" onclick="APP.openExportModal()" aria-label="Export document">
           Export
         </button>
 
-        <button class="btn btn-ghost btn-sm" id="settingsBtn" onclick="APP.openSettingsModal()" title="Workspace &amp; AI Settings" aria-label="Settings">
-          ⚙
-        </button>
-
         <button class="btn btn-ghost btn-sm ws-mobile-toggle" id="mobileRightBtn"
-                onclick="APP.toggleMobilePanel('right')" aria-label="Toggle structuring and formatting panels"
+                onclick="APP.toggleMobilePanel('right')" aria-label="Toggle research panels"
                 aria-expanded="false" aria-controls="wsRightSidebar">Panels</button>
       </div>
     </div>
 
-    <!-- Menu Bar: File, Edit, View, Insert, Format, Tools, Research, Help -->
+    <!-- Menu Bar: File, Edit, View, Insert, Format, Research, Help -->
     <nav class="ws-menubar" id="wsMenubar" role="menubar" aria-label="Document menu bar">
       <div class="menu-item">
         <button class="menu-trigger" role="menuitem" aria-haspopup="true" onclick="APP.toggleMenu('menu-file', this)">File</button>
         <div class="menu-dropdown" id="menu-file" role="menu">
           <button onclick="APP.newBlankDocument()" role="menuitem">📝 New Blank Document</button>
-          <button onclick="APP.openRecentModal()" role="menuitem">📂 Open Saved or Sample…</button>
-          <button onclick="APP.triggerImportDocument()" role="menuitem">📥 Import Document (DOCX/PDF/MD)…</button>
-          <button onclick="APP.openPasteNotesModal()" role="menuitem">✏️ Paste Notes to Structure…</button>
+          <button onclick="APP.openRecentModal()" role="menuitem">📂 Open Saved or Example…</button>
+          <button onclick="APP.triggerImportDocument()" role="menuitem">📥 Import Existing Document…</button>
           <div class="menu-sep"></div>
-          <button onclick="APP.saveVersion(); APP.closeMenus()" role="menuitem">💾 Save Snapshot (Ctrl+S)</button>
-          <button onclick="APP.openExportModal(); APP.closeMenus()" role="menuitem">📤 Save As / Export…</button>
+          <button onclick="APP.saveVersion(); APP.closeMenus()" role="menuitem">💾 Save Version Snapshot (Ctrl+S)</button>
+          <button onclick="APP.openExportModal(); APP.closeMenus()" role="menuitem">📤 Export (PDF / DOCX / RTF / MD)…</button>
           <div class="menu-sep"></div>
-          <button onclick="APP.openPageSetupPanel(); APP.closeMenus()" role="menuitem">📐 Page Setup &amp; Orientation…</button>
+          <button onclick="APP.openPageSetupPanel(); APP.closeMenus()" role="menuitem">📐 Page Setup &amp; Margins…</button>
           <button onclick="APP.printDocument(); APP.closeMenus()" role="menuitem">🖨 Print (Ctrl+P)</button>
         </div>
       </div>
@@ -100,15 +95,14 @@
           <button onclick="EDITOR.selectAll(); APP.closeMenus()" role="menuitem">⬚ Select All (Ctrl+A)</button>
           <div class="menu-sep"></div>
           <button onclick="EDITOR.toggleFindBar(); APP.closeMenus()" role="menuitem">🔍 Find &amp; Replace (Ctrl+F)</button>
-          <button onclick="EDITOR.removeFormatting(); APP.closeMenus()" role="menuitem">✕ Clear Formatting</button>
         </div>
       </div>
 
       <div class="menu-item">
         <button class="menu-trigger" role="menuitem" aria-haspopup="true" onclick="APP.toggleMenu('menu-view', this)">View</button>
         <div class="menu-dropdown" id="menu-view" role="menu">
-          <button onclick="APP.toggleSidebar('left'); APP.closeMenus()" role="menuitem">◧ Toggle Left Sidebar (Ctrl+\)</button>
-          <button onclick="APP.toggleSidebar('right'); APP.closeMenus()" role="menuitem">◨ Toggle Right Sidebar</button>
+          <button onclick="APP.toggleSidebar('left'); APP.closeMenus()" role="menuitem">◧ Toggle Outline &amp; Sources (Ctrl+\)</button>
+          <button onclick="APP.toggleSidebar('right'); APP.closeMenus()" role="menuitem">◨ Toggle Research &amp; Page Panels</button>
           <button onclick="APP.togglePrintPreview(); APP.closeMenus()" role="menuitem">📄 Print Preview Mode</button>
           <div class="menu-sep"></div>
           <button onclick="EDITOR.setZoom(0.75); APP.closeMenus()" role="menuitem">Zoom 75%</button>
@@ -124,9 +118,6 @@
           <button onclick="EDITOR.insertImage(); APP.closeMenus()" role="menuitem">🖼 Image…</button>
           <button onclick="EDITOR.insertTable(); APP.closeMenus()" role="menuitem">⊞ Table…</button>
           <button onclick="EDITOR.insertHyperlink(); APP.closeMenus()" role="menuitem">🔗 Hyperlink…</button>
-          <button onclick="EDITOR.insertEquation(); APP.closeMenus()" role="menuitem">∑ Equation…</button>
-          <button onclick="EDITOR.insertCodeBlock(); APP.closeMenus()" role="menuitem">&lt;/&gt; Code Block</button>
-          <div class="menu-sep"></div>
           <button onclick="EDITOR.insertPageBreak(); APP.closeMenus()" role="menuitem">⤓ Page Break (Ctrl+Enter)</button>
         </div>
       </div>
@@ -154,33 +145,25 @@
       </div>
 
       <div class="menu-item">
-        <button class="menu-trigger" role="menuitem" aria-haspopup="true" onclick="APP.toggleMenu('menu-tools', this)">Tools</button>
-        <div class="menu-dropdown" id="menu-tools" role="menu">
-          <button onclick="APP.showWordCountToast(); APP.closeMenus()" role="menuitem">🔢 Word &amp; Character Count</button>
-          <button onclick="APP.openOptionalToolsModal('review'); APP.closeMenus()" role="menuitem">📊 Review Score (Optional Gemini)</button>
-          <button onclick="APP.openOptionalToolsModal('qa'); APP.closeMenus()" role="menuitem">💬 Draft Q&amp;A (Optional Gemini)</button>
-          <div class="menu-sep"></div>
-          <button onclick="APP.openSettingsModal(); APP.closeMenus()" role="menuitem">⚙ Advanced &amp; API Settings</button>
-        </div>
-      </div>
-
-      <div class="menu-item">
         <button class="menu-trigger" role="menuitem" aria-haspopup="true" onclick="APP.toggleMenu('menu-research', this)">Research</button>
         <div class="menu-dropdown" id="menu-research" role="menu">
-          <button onclick="APP.switchRightTabByName('templates'); APP.closeMenus()" role="menuitem">📋 Templates &amp; Previews</button>
-          <button onclick="APP.switchRightTabByName('structure'); APP.closeMenus()" role="menuitem">🧩 Structure Research (Native / Smart / Manual)</button>
-          <button onclick="APP.switchRightTabByName('mapping'); APP.closeMenus()" role="menuitem">🔗 Source Block Mapping &amp; Unassigned</button>
+          <button onclick="APP.switchRightTabByName('mapping'); APP.closeMenus()" role="menuitem">🔗 Source Mapping &amp; Structuring</button>
+          <button onclick="APP.switchRightTabByName('templates'); APP.closeMenus()" role="menuitem">📋 Research Templates</button>
           <button onclick="APP.switchRightTabByName('refs'); APP.closeMenus()" role="menuitem">📚 References &amp; Citations</button>
+          <button onclick="APP.openPasteNotesModal()" role="menuitem">✏️ Paste Raw Notes to Structure…</button>
+          <button onclick="APP.openRecentModal()" role="menuitem">🧪 Load Built-in Example…</button>
           <div class="menu-sep"></div>
-          <button onclick="APP.openRecentModal('samples'); APP.closeMenus()" role="menuitem">🧪 Load Sample Research Data…</button>
+          <button onclick="APP.openSettingsModal(); APP.closeMenus()" role="menuitem">⚙ Structuring Engine &amp; Gemini Status</button>
         </div>
       </div>
 
       <div class="menu-item">
         <button class="menu-trigger" role="menuitem" aria-haspopup="true" onclick="APP.toggleMenu('menu-help', this)">Help</button>
         <div class="menu-dropdown" id="menu-help" role="menu">
-          <button onclick="APP.openHelpModal()" role="menuitem">❓ Shortcuts &amp; Supported Features</button>
-          <button onclick="window.location.href='/'" role="menuitem">🏠 Back to Home</button>
+          <button onclick="APP.openHelpModal()" role="menuitem">❓ Shortcuts &amp; Formatting Limits</button>
+          <button onclick="APP.showWordCountToast(); APP.closeMenus()" role="menuitem">🔢 Word &amp; Character Count</button>
+          <div class="menu-sep"></div>
+          <button onclick="window.location.href='/'" role="menuitem">🏠 Back to Upload Homepage</button>
         </div>
       </div>
     </nav>
@@ -199,7 +182,6 @@
     </div>
 
     <div class="ws-left-content">
-      <!-- Outline -->
       <div class="ws-panel active" id="panel-outline" role="tabpanel" aria-labelledby="tab-outline">
         <div class="panel-section">
           <div class="panel-section-title">Document Headings</div>
@@ -211,14 +193,13 @@
             Template Sections
             <span style="font-size:10.5px;color:var(--col-text-light);" id="structureCompletion"></span>
           </div>
-          <div id="structureTree" role="tree" aria-label="Template section completion"></div>
+          <div id="structureTree" role="tree" aria-label="Template section status"></div>
         </div>
       </div>
 
-      <!-- Source Files & Mode C Import -->
       <div class="ws-panel" id="panel-sources" role="tabpanel" aria-labelledby="tab-sources">
         <div class="panel-section">
-          <div class="panel-section-title">Upload Research Sources</div>
+          <div class="panel-section-title">Upload Source Notes</div>
           <div class="upload-zone" id="sidebarUploadZone" role="button" style="padding:14px;text-align:center;position:relative;">
             <input type="file" id="sidebarFileInput" multiple
                    accept=".pdf,.txt,.docx,.md,.rtf,.csv,.html,.htm"
@@ -226,10 +207,10 @@
                    aria-label="Choose research source files">
             <div style="font-size:20px;margin-bottom:4px;" aria-hidden="true">📁</div>
             <div style="font-size:12px;"><strong>Drop files</strong> or click to browse</div>
-            <div style="font-size:11px;color:var(--col-text-light);">PDF, DOCX, TXT, MD, CSV, HTML</div>
+            <div style="font-size:11px;color:var(--col-text-light);">PDF, DOCX, TXT</div>
           </div>
           <button class="btn btn-secondary btn-xs btn-full" onclick="APP.openPasteNotesModal()" style="margin-top:8px;">
-            ✏️ Paste Research Notes
+            ✏️ Paste Raw Notes
           </button>
           <div id="uploadedFiles" style="margin-top:10px;" role="list" aria-label="Uploaded source files"></div>
         </div>
@@ -237,18 +218,17 @@
         <div class="divider"></div>
 
         <div class="panel-section">
-          <div class="panel-section-title">Import Existing Document</div>
+          <div class="panel-section-title">Edit Existing Document</div>
           <input type="file" id="importDocInput" accept=".docx,.pdf,.md,.txt,.html,.htm,.rtf" class="hidden" aria-label="Import existing document">
           <button class="btn btn-secondary btn-sm btn-full" onclick="APP.triggerImportDocument()">
-            📂 Import Paper to Edit
+            📂 Import Document Directly
           </button>
           <p style="font-size:11px;color:var(--col-text-light);margin-top:6px;line-height:1.45;">
-            Imports supported headings, tables, lists, and images verbatim without rewriting text.
+            Imports supported structure directly into the editor without restructuring.
           </p>
         </div>
       </div>
 
-      <!-- Version History -->
       <div class="ws-panel" id="panel-versions" role="tabpanel" aria-labelledby="tab-versions">
         <div class="panel-section">
           <div class="panel-section-title">Version History</div>
@@ -266,12 +246,12 @@
   ═══════════════════════════════════════════════════════════ -->
   <div class="ws-editor" role="main">
 
-    <!-- Formatting Toolbar (overflow-safe) -->
+    <!-- Compact Formatting Toolbar -->
     <div class="editor-toolbar" role="toolbar" aria-label="Document formatting toolbar">
       <div class="toolbar-group" role="group" aria-label="History and print">
         <button class="tb-btn" onclick="EDITOR.undo()" title="Undo (Ctrl+Z)" aria-label="Undo">↩</button>
         <button class="tb-btn" onclick="EDITOR.redo()" title="Redo (Ctrl+Y)" aria-label="Redo">↪</button>
-        <button class="tb-btn" onclick="APP.printDocument()" title="Print / Print PDF (Ctrl+P)" aria-label="Print">🖨</button>
+        <button class="tb-btn" onclick="APP.printDocument()" title="Print (Ctrl+P)" aria-label="Print">🖨</button>
         <select class="tb-select" id="zoomSelect" onchange="EDITOR.setZoom(parseFloat(this.value))" title="Zoom" aria-label="Zoom level" style="min-width:64px;">
           <option value="0.75">75%</option>
           <option value="0.9">90%</option>
@@ -284,8 +264,8 @@
 
       <div class="toolbar-sep" aria-hidden="true"></div>
 
-      <div class="toolbar-group" role="group" aria-label="Styles and font">
-        <select class="tb-select" id="headingSelect" onchange="EDITOR.setHeading(this.value)" title="Paragraph style" aria-label="Paragraph style" style="min-width:100px;">
+      <div class="toolbar-group" role="group" aria-label="Styles and typography">
+        <select class="tb-select" id="headingSelect" onchange="EDITOR.setHeading(this.value)" title="Heading style" aria-label="Heading style" style="min-width:96px;">
           <option value="">Normal</option>
           <option value="h1">Title</option>
           <option value="h2">Heading 1</option>
@@ -293,7 +273,7 @@
           <option value="h4">Heading 3</option>
         </select>
 
-        <select class="tb-select" id="fontFamilySelect" onchange="EDITOR.setFontFamily(this.value)" title="Font family" aria-label="Font family" style="min-width:112px;">
+        <select class="tb-select" id="fontFamilySelect" onchange="EDITOR.setFontFamily(this.value)" title="Font family" aria-label="Font family" style="min-width:110px;">
           <option value="Georgia, 'Times New Roman', serif">Georgia</option>
           <option value="'Times New Roman', Times, serif">Times New Roman</option>
           <option value="'Inter', Arial, sans-serif">Inter</option>
@@ -301,7 +281,7 @@
           <option value="'Courier New', monospace">Courier New</option>
         </select>
 
-        <select class="tb-select" id="fontSizeSelect" onchange="EDITOR.setFontSize(this.value)" title="Font size" aria-label="Font size" style="min-width:58px;">
+        <select class="tb-select" id="fontSizeSelect" onchange="EDITOR.setFontSize(this.value)" title="Font size" aria-label="Font size" style="min-width:56px;">
           <option value="9pt">9</option>
           <option value="10pt">10</option>
           <option value="10.5pt">10.5</option>
@@ -333,7 +313,7 @@
 
       <div class="toolbar-sep" aria-hidden="true"></div>
 
-      <div class="toolbar-group" role="group" aria-label="Alignment and spacing">
+      <div class="toolbar-group" role="group" aria-label="Alignment and lists">
         <button class="tb-btn" onclick="EDITOR.format('justifyLeft')" title="Align Left" id="tb-left" aria-label="Align left">⫷</button>
         <button class="tb-btn" onclick="EDITOR.format('justifyCenter')" title="Align Center" id="tb-center" aria-label="Center">≣</button>
         <button class="tb-btn" onclick="EDITOR.format('justifyRight')" title="Align Right" id="tb-right" aria-label="Align right">⫸</button>
@@ -347,31 +327,25 @@
           <option value="1.8">1.8×</option>
           <option value="2.0">2.0×</option>
         </select>
-      </div>
-
-      <div class="toolbar-sep" aria-hidden="true"></div>
-
-      <div class="toolbar-group" role="group" aria-label="Lists, indent, and media">
         <button class="tb-btn" onclick="EDITOR.format('insertUnorderedList')" title="Bulleted List" aria-label="Bulleted list">•≡</button>
         <button class="tb-btn" onclick="EDITOR.format('insertOrderedList')" title="Numbered List" aria-label="Numbered list">1≡</button>
         <button class="tb-btn" onclick="EDITOR.decreaseIndent()" title="Decrease Indent" aria-label="Decrease indent">⇤</button>
         <button class="tb-btn" onclick="EDITOR.increaseIndent()" title="Increase Indent" aria-label="Increase indent">⇥</button>
-        <button class="tb-btn" onclick="EDITOR.insertImage()" title="Insert Image" aria-label="Insert image">🖼</button>
-        <button class="tb-btn" onclick="EDITOR.insertTable()" title="Insert Table" aria-label="Insert table">⊞</button>
       </div>
 
       <div class="toolbar-sep" aria-hidden="true"></div>
 
-      <!-- Overflow Menu ("More") -->
+      <div class="toolbar-group" role="group" aria-label="Insert and utilities">
+        <button class="tb-btn" onclick="EDITOR.insertImage()" title="Insert Image" aria-label="Insert image">🖼</button>
+        <button class="tb-btn" onclick="EDITOR.insertTable()" title="Insert Table" aria-label="Insert table">⊞</button>
+      </div>
+
       <div class="toolbar-overflow-wrap">
-        <button class="tb-btn" id="toolbarMoreBtn" onclick="APP.toggleToolbarOverflow(this)" title="More formatting &amp; insert tools" aria-haspopup="true" aria-expanded="false">⋯ More</button>
+        <button class="tb-btn" id="toolbarMoreBtn" onclick="APP.toggleToolbarOverflow(this)" title="More formatting &amp; tools" aria-haspopup="true" aria-expanded="false">⋯</button>
         <div class="toolbar-overflow-menu" id="toolbarOverflowMenu" role="menu">
+          <button onclick="EDITOR.toggleFindBar(); APP.closeToolbarOverflow()" role="menuitem">🔍 Find &amp; Replace (Ctrl+F)</button>
           <button onclick="EDITOR.insertHyperlink(); APP.closeToolbarOverflow()" role="menuitem">🔗 Insert Hyperlink…</button>
           <button onclick="EDITOR.insertPageBreak(); APP.closeToolbarOverflow()" role="menuitem">⤓ Insert Page Break</button>
-          <button onclick="EDITOR.insertEquation(); APP.closeToolbarOverflow()" role="menuitem">∑ Insert Equation…</button>
-          <button onclick="EDITOR.insertCodeBlock(); APP.closeToolbarOverflow()" role="menuitem">&lt;/&gt; Insert Code Block</button>
-          <div class="menu-sep"></div>
-          <button onclick="EDITOR.toggleFindBar(); APP.closeToolbarOverflow()" role="menuitem">🔍 Find &amp; Replace (Ctrl+F)</button>
           <button onclick="APP.togglePrintPreview(); APP.closeToolbarOverflow()" role="menuitem">📄 Print Preview</button>
           <button onclick="EDITOR.removeFormatting(); APP.closeToolbarOverflow()" role="menuitem">✕ Clear Formatting</button>
         </div>
@@ -390,13 +364,13 @@
       <button class="btn btn-ghost btn-sm" onclick="EDITOR.closeFindBar()" aria-label="Close search">✕</button>
     </div>
 
-    <!-- Paper Canvas -->
+    <!-- Editable Paper Canvas -->
     <div class="editor-canvas" id="editorCanvas" role="document" aria-label="Document canvas">
       <div class="page-zoom-wrap" id="pageZoomWrap">
         <div class="page" id="page1" role="region" aria-label="Document page">
           <div class="page-header" id="pageHeaderBar">
             <span id="headerLeft" contenteditable="true" spellcheck="false" aria-label="Document running header">Untitled Document</span>
-            <span id="headerRight" aria-hidden="true">A4 Portrait</span>
+            <span id="headerRight" aria-hidden="true">A4 Portrait · 1-col</span>
           </div>
 
           <div class="editor-content"
@@ -406,7 +380,7 @@
                aria-label="Document editor"
                aria-multiline="true"
                role="textbox"
-               data-placeholder="Start typing your document, open a saved draft or sample, or import an existing file…"></div>
+               data-placeholder="Start typing your document, open a saved draft, or structure notes from the homepage…"></div>
 
           <div class="page-footer" id="pageFooterBar">
             <span id="footerLeft" contenteditable="true" spellcheck="false" aria-label="Document footer"></span>
@@ -426,10 +400,10 @@
       </div>
     </div>
 
-    <!-- Bottom Status Bar -->
+    <!-- Clean Bottom Status Bar -->
     <div class="ws-status-bar" id="wsStatusBar" role="status" aria-label="Document status bar">
       <div class="status-bar-group">
-        <span id="statusPageInfo">Page 1 · A4 Portrait · 1-col</span>
+        <span id="statusPageInfo">1 page · A4 Portrait · 1-col</span>
         <span class="status-sep">·</span>
         <span><strong id="wordCount">0</strong> words</span>
         <span class="status-sep">·</span>
@@ -449,13 +423,12 @@
       </div>
     </div>
 
-    <!-- Selection Opt-In Review Popover -->
+    <!-- Optional Selection Preview Popover -->
     <div class="ai-popover hidden" id="aiPopover" role="menu" aria-label="Optional review tools">
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--col-text-light);padding:4px 10px;">Optional Review (Gemini)</div>
-      <button class="ai-popover-btn" onclick="APP.aiAction('improve_grammar')" role="menuitem">✅ Check Grammar (Preview)</button>
-      <button class="ai-popover-btn" onclick="APP.aiAction('improve_clarity')" role="menuitem">💡 Improve Clarity (Preview)</button>
-      <button class="ai-popover-btn" onclick="APP.aiAction('rewrite_academic')" role="menuitem">✍️ Academic Tone (Preview)</button>
-      <button class="ai-popover-btn" onclick="APP.aiAction('detect_missing')" role="menuitem">🔍 Check Claims (Preview)</button>
+      <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--col-text-light);padding:4px 10px;">Optional Preview (Gemini)</div>
+      <button class="ai-popover-btn" onclick="APP.aiAction('improve_grammar')" role="menuitem">✅ Check Grammar</button>
+      <button class="ai-popover-btn" onclick="APP.aiAction('improve_clarity')" role="menuitem">💡 Improve Clarity</button>
+      <button class="ai-popover-btn" onclick="APP.aiAction('rewrite_academic')" role="menuitem">✍️ Academic Tone</button>
       <div class="divider" style="margin:4px 0;"></div>
       <button class="ai-popover-btn" onclick="APP.closeAiPopover()" role="menuitem" style="color:var(--col-text-light);">✕ Close</button>
     </div>
@@ -463,64 +436,40 @@
   </div><!-- /.ws-editor -->
 
   <!-- ══════════════════════════════════════════════════════════
-       RIGHT SIDEBAR (Collapsed by default: 5 focused tabs)
+       RIGHT SIDEBAR (Collapsed by default: Mapping · Templates · Refs · Page)
   ═══════════════════════════════════════════════════════════ -->
-  <aside class="ws-right" id="wsRightSidebar" aria-label="Templates, research structuring, mapping, references, and page setup" role="complementary">
+  <aside class="ws-right" id="wsRightSidebar" aria-label="Research mapping, templates, references, and page setup" role="complementary">
     <div class="ws-right-tabs" role="tablist" aria-label="Right sidebar panels">
-      <button class="ws-right-tab active" role="tab" aria-selected="true" data-rpanel="templates" onclick="APP.switchRightTab(this)" id="rtab-templates">Templates</button>
-      <button class="ws-right-tab" role="tab" aria-selected="false" data-rpanel="structure" onclick="APP.switchRightTab(this)" id="rtab-structure">Structure</button>
-      <button class="ws-right-tab" role="tab" aria-selected="false" data-rpanel="mapping" onclick="APP.switchRightTab(this)" id="rtab-mapping">Mapping</button>
+      <button class="ws-right-tab active" role="tab" aria-selected="true" data-rpanel="mapping" onclick="APP.switchRightTab(this)" id="rtab-mapping">Mapping</button>
+      <button class="ws-right-tab" role="tab" aria-selected="false" data-rpanel="templates" onclick="APP.switchRightTab(this)" id="rtab-templates">Templates</button>
       <button class="ws-right-tab" role="tab" aria-selected="false" data-rpanel="refs" onclick="APP.switchRightTab(this)" id="rtab-refs">Refs</button>
       <button class="ws-right-tab" role="tab" aria-selected="false" data-rpanel="format" onclick="APP.switchRightTab(this)" id="rtab-format">Page</button>
     </div>
 
     <div class="ws-right-content">
 
-      <!-- Tab 1: Templates & Layout Preview -->
-      <div class="ws-right-panel active" id="rpanel-templates" role="tabpanel" aria-labelledby="rtab-templates">
+      <!-- Tab 1: Structuring Method + Block Mapping & Unassigned Review -->
+      <div class="ws-right-panel active" id="rpanel-mapping" role="tabpanel" aria-labelledby="rtab-mapping">
         <div class="right-panel-body">
           <div class="panel-section">
-            <div class="panel-section-title">Predefined Templates</div>
-            <select id="templateSelect" class="input" style="font-size:13px;padding:8px 10px;" aria-label="Select research template"></select>
-            <div id="templateMetaBox" class="template-preview-card"></div>
-            <div style="display:flex;gap:8px;margin-top:10px;">
-              <button class="btn btn-primary btn-sm" style="flex:1;" onclick="APP.applySelectedTemplateLayout()">Apply Page Style</button>
-              <button class="btn btn-secondary btn-sm" style="flex:1;" onclick="APP.insertSelectedTemplateSkeleton()">Insert Headings</button>
-            </div>
-            <p style="font-size:11px;color:var(--col-text-light);margin-top:8px;line-height:1.45;">
-              Applying a template style preserves all existing editor text.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Tab 2: Research Structuring (Native / Smart / Manual) -->
-      <div class="ws-right-panel" id="rpanel-structure" role="tabpanel" aria-labelledby="rtab-structure">
-        <div class="right-panel-body">
-          <div class="panel-section">
-            <div class="panel-section-title">Structuring Method</div>
+            <div class="panel-section-title">Structuring Engine</div>
             <div class="mode-radio-stack" role="radiogroup" aria-label="Structuring engine mode">
               <label class="mode-radio-item">
                 <input type="radio" name="structureMode" value="native" checked onchange="APP.setStructuringMode('native')">
-                <span><strong>Native Mode</strong> <small style="color:var(--col-text-muted);">(Default · Local NLP, No AI)</small></span>
+                <span><strong>Native Engine</strong> <small style="color:var(--col-text-muted);">(Default · No AI)</small></span>
               </label>
               <label class="mode-radio-item">
                 <input type="radio" name="structureMode" value="smart" onchange="APP.setStructuringMode('smart')">
-                <span><strong>Smart Mode</strong> <small style="color:var(--col-text-muted);">(Optional Gemini ID Map)</small></span>
+                <span><strong>Gemini Classifier</strong> <small style="color:var(--col-text-muted);">(Optional)</small></span>
               </label>
               <label class="mode-radio-item">
                 <input type="radio" name="structureMode" value="manual" onchange="APP.setStructuringMode('manual')">
-                <span><strong>Manual Mode</strong> <small style="color:var(--col-text-muted);">(Unassigned Drag &amp; Drop)</small></span>
+                <span><strong>Manual Assign</strong> <small style="color:var(--col-text-muted);">(Drag &amp; Drop)</small></span>
               </label>
             </div>
-
-            <button class="btn btn-primary btn-sm btn-full" id="structureResearchBtn" onclick="APP.structureResearchContent()" style="margin-top:12px;">
-              🧩 Structure Research Content
-            </button>
             <div style="display:flex;gap:6px;margin-top:8px;">
-              <button class="btn btn-ghost btn-xs" style="flex:1;" onclick="APP.switchLeftTab(document.getElementById('tab-sources'))">📁 Files</button>
-              <button class="btn btn-ghost btn-xs" style="flex:1;" onclick="APP.openPasteNotesModal()">✏️ Paste</button>
-              <button class="btn btn-ghost btn-xs" style="flex:1;" onclick="APP.openRecentModal('samples')">🧪 Samples</button>
+              <button class="btn btn-primary btn-xs" id="structureResearchBtn" onclick="APP.structureResearchContent()" style="flex:1;">Run Structuring</button>
+              <button class="btn btn-secondary btn-xs" id="reassembleBtn" onclick="APP.reassembleFromMapping()" disabled>Reassemble</button>
             </div>
           </div>
 
@@ -529,42 +478,50 @@
             <div class="panel-section-title">Missing Template Sections</div>
             <div id="missingSectionsList" style="font-size:12px;color:var(--col-text-muted);"></div>
           </div>
-        </div>
-      </div>
 
-      <!-- Tab 3: Source Mapping & Unassigned Review (with Drag & Drop) -->
-      <div class="ws-right-panel" id="rpanel-mapping" role="tabpanel" aria-labelledby="rtab-mapping">
-        <div class="right-panel-body">
-          <div id="duplicateMappingAlert" class="hidden" style="margin-bottom:12px;padding:10px;background:rgba(245,158,11,0.12);border-left:3px solid var(--col-warning);border-radius:var(--radius-sm);font-size:12px;"></div>
+          <div class="divider"></div>
+
+          <div id="duplicateMappingAlert" class="hidden" style="margin-bottom:10px;padding:8px;background:rgba(217,119,6,0.12);border-left:3px solid var(--col-warning);border-radius:var(--radius-xs);font-size:12px;"></div>
 
           <div class="panel-section">
-            <div class="panel-section-title">
-              Unassigned / Ambiguous
-              <button class="btn btn-primary btn-xs" id="reassembleBtn" onclick="APP.reassembleFromMapping()" disabled>Reassemble</button>
-            </div>
-            <div id="unassignedBlocksList" style="font-size:12px;color:var(--col-text-muted);">
-              No unassigned blocks.
-            </div>
+            <div class="panel-section-title">Unassigned / Ambiguous Content</div>
+            <div id="unassignedBlocksList" style="font-size:12px;color:var(--col-text-muted);">No unassigned blocks.</div>
           </div>
 
           <div class="divider"></div>
 
           <div class="panel-section">
-            <div class="panel-section-title">Section Assignments (Drag or Select)</div>
-            <div id="sourceMappingList" style="font-size:12px;color:var(--col-text-muted);">
-              Structure source notes or load a sample to inspect block assignments.
-            </div>
+            <div class="panel-section-title">Section Assignments</div>
+            <div id="sourceMappingList" style="font-size:12px;color:var(--col-text-muted);">Load notes or run structuring to inspect block provenance.</div>
           </div>
         </div>
       </div>
 
-      <!-- Tab 4: References -->
+      <!-- Tab 2: Templates & Preview -->
+      <div class="ws-right-panel" id="rpanel-templates" role="tabpanel" aria-labelledby="rtab-templates">
+        <div class="right-panel-body">
+          <div class="panel-section">
+            <div class="panel-section-title">Academic Template</div>
+            <select id="templateSelect" class="input" style="font-size:13px;padding:8px 10px;" aria-label="Select research template"></select>
+            <div id="templateMetaBox" class="template-preview-card"></div>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <button class="btn btn-primary btn-sm" style="flex:1;" onclick="APP.applySelectedTemplateLayout()">Apply Style</button>
+              <button class="btn btn-secondary btn-sm" style="flex:1;" onclick="APP.insertSelectedTemplateSkeleton()">Insert Headings</button>
+            </div>
+            <p style="font-size:11px;color:var(--col-text-light);margin-top:8px;line-height:1.45;">
+              Applying a template updates layout without destroying existing text.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: References -->
       <div class="ws-right-panel" id="rpanel-refs" role="tabpanel" aria-labelledby="rtab-refs">
         <div class="right-panel-body">
           <div class="panel-section">
             <div class="panel-section-title">Citation Style Rules</div>
             <div id="citationRuleBox" style="padding:10px;background:var(--col-bg-2);border-radius:var(--radius-sm);font-size:12px;color:var(--col-text-muted);line-height:1.5;">
-              Apply a template to view citation guidelines.
+              Select a template to view citation formatting rules.
             </div>
             <select id="formatSelect" class="hidden" aria-hidden="true">
               <option value="ieee">IEEE</option>
@@ -584,18 +541,18 @@
           <div class="panel-section">
             <div class="panel-section-title">Optional Citation Preview</div>
             <div class="ai-actions-grid">
-              <button class="ai-action-btn" onclick="APP.convertCitations('apa-ieee')">APA → IEEE (Preview)</button>
-              <button class="ai-action-btn" onclick="APP.convertCitations('ieee-apa')">IEEE → APA (Preview)</button>
+              <button class="ai-action-btn" onclick="APP.convertCitations('apa-ieee')">APA → IEEE</button>
+              <button class="ai-action-btn" onclick="APP.convertCitations('ieee-apa')">IEEE → APA</button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Tab 5: Page Setup & Margins -->
+      <!-- Tab 4: Page Setup -->
       <div class="ws-right-panel" id="rpanel-format" role="tabpanel" aria-labelledby="rtab-format">
         <div class="right-panel-body">
           <div class="panel-section">
-            <div class="panel-section-title">Page Geometry &amp; Layout</div>
+            <div class="panel-section-title">Page Size &amp; Layout</div>
             <label class="fmt-label" for="pageSizeSelect">Page Size</label>
             <select id="pageSizeSelect" class="input" onchange="APP.updateFormattingSettings()">
               <option value="A4">A4 (210 × 297 mm)</option>
@@ -656,9 +613,6 @@
     <div class="loading-title" id="loadingTitle">Processing…</div>
     <div class="loading-subtitle" id="loadingMsg">Working on your document…</div>
   </div>
-  <div class="loading-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
-    <div class="loading-progress-fill" id="loadingProgress"></div>
-  </div>
 </div>
 <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
@@ -666,9 +620,8 @@
      MODALS
 ═══════════════════════════════════════════════════════════ -->
 
-<!-- Export Modal (accessible from header Export & File -> Export) -->
 <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
-  <div class="modal" style="max-width:560px;width:94%;">
+  <div class="modal" style="max-width:540px;width:94%;">
     <div class="modal-header">
       <h2 class="modal-title" id="exportModalTitle">Export Document</h2>
       <button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('exportModal')" aria-label="Close">✕</button>
@@ -692,92 +645,52 @@
         <label class="export-chk"><input type="checkbox" id="exportHdrFtr" checked> Headers &amp; Footers</label>
       </div>
       <div style="margin-top:12px;padding:10px;background:var(--col-bg-2);border-radius:var(--radius-xs);font-size:11.5px;color:var(--col-text-muted);line-height:1.5;">
-        <strong>Limitations:</strong> LaTeX exports embedded images as commented <code>\includegraphics</code> placeholders. DOCX equations export as monospace text runs. Continuous canvas editing paginates on DOCX/PDF/Print export.
+        <strong>Limitations:</strong> LaTeX exports embedded images as commented placeholders; DOCX equations render as monospace runs; true page breaking occurs during DOCX, PDF, and Print export.
       </div>
     </div>
   </div>
 </div>
 
-<!-- Advanced & Gemini Settings Modal -->
 <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
-  <div class="modal" style="max-width:480px;width:94%;">
+  <div class="modal" style="max-width:460px;width:94%;">
     <div class="modal-header">
-      <h2 class="modal-title" id="settingsModalTitle">Workspace &amp; Engine Settings</h2>
+      <h2 class="modal-title" id="settingsModalTitle">Structuring Engine &amp; Gemini Status</h2>
       <button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('settingsModal')" aria-label="Close">✕</button>
     </div>
     <div class="modal-body" style="font-size:13px;line-height:1.6;">
-      <div style="padding:12px;background:var(--col-bg-2);border-radius:var(--radius-sm);margin-bottom:12px;">
-        <div style="font-weight:700;margin-bottom:4px;">Core Editor &amp; Native Structuring Engine</div>
-        <div style="color:var(--col-text-muted);font-size:12px;">✓ Always available locally with zero external API calls. Covers editing, templates, Native NLP structuring, Manual mapping, import, and export.</div>
+      <div style="padding:12px;background:var(--col-gold-soft);border:1px solid var(--col-gold-border);border-radius:var(--radius-sm);margin-bottom:12px;">
+        <strong>Native Engine (Default):</strong> Always active locally without any external AI or API key.
       </div>
       <div style="padding:12px;border:1px solid var(--col-border);border-radius:var(--radius-sm);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <strong>Optional Gemini API (Smart Mode / Review)</strong>
+          <strong>Optional Gemini API</strong>
           <div class="ws-status" role="status" aria-live="polite">
             <div class="ws-status-dot loading" id="wsStatusDot"></div>
-            <span id="wsStatusText">Not checked</span>
+            <span id="wsStatusText">Checking…</span>
           </div>
         </div>
-        <p style="font-size:12px;color:var(--col-text-muted);margin-bottom:10px;">
-          Only contacted if you explicitly run <strong>Smart Mode</strong>, Citation Conversion Preview, 100-Point Review, or Draft Q&amp;A.
-        </p>
-        <button class="btn btn-secondary btn-xs" onclick="APP.checkHealth()">Check Gemini API Status</button>
+        <button class="btn btn-secondary btn-xs" onclick="APP.checkHealth()">Refresh Status</button>
       </div>
     </div>
   </div>
 </div>
 
-<!-- Open Saved Document / Demonstration Sample Modal -->
 <div class="modal-backdrop" id="recentOpenModal" role="dialog" aria-modal="true" aria-labelledby="recentOpenTitle">
-  <div class="modal" style="max-width:600px;width:94%;">
+  <div class="modal" style="max-width:580px;width:94%;">
     <div class="modal-header">
-      <h2 class="modal-title" id="recentOpenTitle">Open Document or Demonstration Sample</h2>
+      <h2 class="modal-title" id="recentOpenTitle">Open Document or Built-In Example</h2>
       <button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('recentOpenModal')" aria-label="Close">✕</button>
     </div>
     <div class="modal-body">
-      <div class="panel-section-title">Saved Local Drafts</div>
+      <div class="panel-section-title">My Documents</div>
       <div id="savedDocsModalList" style="margin-bottom:14px;font-size:12.5px;"></div>
       <div class="divider"></div>
-      <div class="panel-section-title">Demonstration Sample Research Datasets (Fictional Data)</div>
+      <div class="panel-section-title">Built-In Fictional Examples</div>
       <div id="samplesModalList" style="font-size:12.5px;"></div>
     </div>
   </div>
 </div>
 
-<!-- Optional AI Review / Q&A Modal -->
-<div class="modal-backdrop" id="optionalToolsModal" role="dialog" aria-modal="true" aria-labelledby="optionalToolsTitle">
-  <div class="modal" style="max-width:560px;width:94%;">
-    <div class="modal-header">
-      <h2 class="modal-title" id="optionalToolsTitle">Optional Draft Review &amp; Q&amp;A</h2>
-      <button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('optionalToolsModal')" aria-label="Close">✕</button>
-    </div>
-    <div class="modal-body">
-      <div style="margin-bottom:12px;">
-        <button class="btn btn-secondary btn-sm" onclick="APP.scoreDocument()">📊 Run 100-Point Review</button>
-      </div>
-      <div id="scoreContent" class="hidden" style="margin-bottom:14px;">
-        <div class="score-header">
-          <div class="score-ring" id="scoreRing" style="--score:0;"><div class="score-ring-value" id="scoreVal">—</div><div class="score-ring-label">/ 100</div></div>
-          <div class="score-details"><div class="score-grade" id="scoreGrade">—</div><div class="score-readiness" id="scoreReadiness"></div><div id="acceptanceChance" class="text-xs text-muted"></div></div>
-        </div>
-        <div id="scoreBars"></div>
-        <ul class="feedback-list" id="strengthsList"></ul>
-        <div id="recommendationsList"></div>
-      </div>
-      <div class="divider"></div>
-      <div class="panel-section-title">Draft Q&amp;A</div>
-      <div class="chat-messages" id="chatMessages" style="max-height:180px;overflow-y:auto;" aria-live="polite">
-        <div class="chat-bubble ai">Ask questions about structure or clarity. Nothing is modified in your document without approval.</div>
-      </div>
-      <div class="chat-input-wrap" style="padding:8px 0 0;border:none;">
-        <textarea class="chat-input" id="chatInput" rows="2" placeholder="Ask about your draft…" onkeydown="APP.chatKeydown(event)"></textarea>
-        <button class="btn btn-primary btn-icon" onclick="APP.sendChat()" aria-label="Send message">↑</button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Insert Table Modal -->
 <div class="modal-backdrop" id="tableModal" role="dialog" aria-modal="true" aria-labelledby="tableModalTitle">
   <div class="modal"><div class="modal-header"><h2 class="modal-title" id="tableModalTitle">Insert Table</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('tableModal')" aria-label="Close">✕</button></div>
     <div class="modal-body">
@@ -791,7 +704,6 @@
   </div>
 </div>
 
-<!-- Insert Hyperlink Modal -->
 <div class="modal-backdrop" id="linkModal" role="dialog" aria-modal="true" aria-labelledby="linkModalTitle">
   <div class="modal"><div class="modal-header"><h2 class="modal-title" id="linkModalTitle">Insert Hyperlink</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('linkModal')" aria-label="Close">✕</button></div>
     <div class="modal-body">
@@ -802,74 +714,48 @@
   </div>
 </div>
 
-<!-- Insert Equation Modal -->
-<div class="modal-backdrop" id="equationModal" role="dialog" aria-modal="true" aria-labelledby="eqModalTitle">
-  <div class="modal"><div class="modal-header"><h2 class="modal-title" id="eqModalTitle">Insert Equation</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('equationModal')" aria-label="Close">✕</button></div>
-    <div class="modal-body">
-      <label class="fmt-label" for="equationInput">LaTeX / Math Notation</label>
-      <input type="text" id="equationInput" class="input" placeholder="E = mc^2" style="font-family:var(--font-mono);">
-      <div id="equationPreview" style="margin-top:10px;padding:12px;background:var(--col-bg);border-radius:var(--radius-sm);text-align:center;font-family:Georgia,serif;font-style:italic;min-height:36px;"></div>
-    </div>
-    <div class="modal-footer"><button class="btn btn-secondary" onclick="APP.closeModal('equationModal')">Cancel</button><button class="btn btn-primary" onclick="EDITOR.confirmInsertEquation()">Insert Equation</button></div>
-  </div>
-</div>
-
-<!-- AI Suggestion Preview Modal -->
 <div class="modal-backdrop" id="aiResultModal" role="dialog" aria-modal="true" aria-labelledby="aiResultTitle">
-  <div class="modal" style="max-width:600px;width:94%;">
+  <div class="modal" style="max-width:580px;width:94%;">
     <div class="modal-header"><h2 class="modal-title" id="aiResultTitle">Suggestion Preview (Approval Required)</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('aiResultModal')" aria-label="Close">✕</button></div>
-    <div class="modal-body">
-      <div id="aiResultContent" style="max-height:360px;overflow-y:auto;padding:12px;background:var(--col-bg);border:1px solid var(--col-border);border-radius:var(--radius-sm);font-size:13.5px;line-height:1.7;"></div>
-    </div>
+    <div class="modal-body"><div id="aiResultContent" style="max-height:360px;overflow-y:auto;padding:12px;background:var(--col-bg);border:1px solid var(--col-border);border-radius:var(--radius-sm);font-size:13.5px;line-height:1.7;"></div></div>
     <div class="modal-footer"><button class="btn btn-secondary" onclick="APP.closeModal('aiResultModal')">Discard</button><button class="btn btn-primary" id="applyAiResultBtn" onclick="APP.applyAiResult()">Approve &amp; Apply</button></div>
   </div>
 </div>
 
-<!-- Save Version Modal -->
 <div class="modal-backdrop" id="saveVersionModal" role="dialog" aria-modal="true" aria-labelledby="saveVersionTitle">
-  <div class="modal"><div class="modal-header"><h2 class="modal-title" id="saveVersionTitle">Save Snapshot</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('saveVersionModal')" aria-label="Close">✕</button></div>
+  <div class="modal"><div class="modal-header"><h2 class="modal-title" id="saveVersionTitle">Save Version Snapshot</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('saveVersionModal')" aria-label="Close">✕</button></div>
     <div class="modal-body"><label class="fmt-label" for="versionNameInput">Version Label</label><input type="text" id="versionNameInput" class="input" placeholder="e.g., Draft v1"></div>
     <div class="modal-footer"><button class="btn btn-secondary" onclick="APP.closeModal('saveVersionModal')">Cancel</button><button class="btn btn-primary" onclick="APP.confirmSaveVersion()">Save Snapshot</button></div>
   </div>
 </div>
 
-<!-- Paste Notes Modal -->
 <div class="modal-backdrop" id="pasteNotesModal" role="dialog" aria-modal="true" aria-labelledby="pasteNotesTitle">
-  <div class="modal" style="max-width:620px;width:94%;">
-    <div class="modal-header"><h2 class="modal-title" id="pasteNotesTitle">Paste Research Notes</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('pasteNotesModal')" aria-label="Close">✕</button></div>
-    <div class="modal-body">
-      <label class="fmt-label" for="pasteNotesInput">Raw Notes</label>
-      <textarea id="pasteNotesInput" class="input" rows="10" placeholder="Paste unstructured notes, methods, measurements, and references…"></textarea>
-    </div>
+  <div class="modal" style="max-width:600px;width:94%;">
+    <div class="modal-header"><h2 class="modal-title" id="pasteNotesTitle">Paste Raw Research Notes</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('pasteNotesModal')" aria-label="Close">✕</button></div>
+    <div class="modal-body"><label class="fmt-label" for="pasteNotesInput">Raw Notes</label><textarea id="pasteNotesInput" class="input" rows="10" placeholder="Paste methods, observations, measurements, or citations…"></textarea></div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="APP.closeModal('pasteNotesModal')">Cancel</button>
-      <button class="btn btn-secondary" onclick="APP.confirmPasteNotes(false)">Load Directly</button>
+      <button class="btn btn-secondary" onclick="APP.confirmPasteNotes(false)">Load into Editor</button>
       <button class="btn btn-primary" onclick="APP.confirmPasteNotes(true)">Load &amp; Structure</button>
     </div>
   </div>
 </div>
 
-<!-- Import Warnings Modal -->
 <div class="modal-backdrop" id="importWarningsModal" role="dialog" aria-modal="true" aria-labelledby="importWarningsTitle">
-  <div class="modal" style="max-width:560px;width:94%;">
+  <div class="modal" style="max-width:540px;width:94%;">
     <div class="modal-header"><h2 class="modal-title" id="importWarningsTitle">Document Import Notice</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('importWarningsModal')" aria-label="Close">✕</button></div>
-    <div class="modal-body">
-      <p style="font-size:13px;color:var(--col-text-muted);margin-bottom:10px;">Your document text was imported verbatim without rewriting. Notes on formatting translation:</p>
-      <div id="importWarningsList"></div>
-    </div>
+    <div class="modal-body"><p style="font-size:13px;color:var(--col-text-muted);margin-bottom:10px;">Your document text was imported verbatim without rewriting. Formatting notes:</p><div id="importWarningsList"></div></div>
     <div class="modal-footer"><button class="btn btn-primary" onclick="APP.closeModal('importWarningsModal')">Continue Editing</button></div>
   </div>
 </div>
 
-<!-- Help Modal -->
 <div class="modal-backdrop" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
-  <div class="modal" style="max-width:560px;width:94%;">
-    <div class="modal-header"><h2 class="modal-title" id="helpModalTitle">Keyboard Shortcuts &amp; Supported Scope</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('helpModal')" aria-label="Close">✕</button></div>
+  <div class="modal" style="max-width:540px;width:94%;">
+    <div class="modal-header"><h2 class="modal-title" id="helpModalTitle">Shortcuts &amp; Scope Guide</h2><button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('helpModal')" aria-label="Close">✕</button></div>
     <div class="modal-body" style="font-size:12.5px;line-height:1.6;">
-      <p><strong>Shortcuts:</strong> <code>Ctrl+B</code> Bold · <code>Ctrl+I</code> Italic · <code>Ctrl+U</code> Underline · <code>Ctrl+Z</code>/<code>Y</code> Undo/Redo · <code>Ctrl+A</code> Select All · <code>Ctrl+F</code>/<code>H</code> Find &amp; Replace · <code>Ctrl+S</code> Save Snapshot · <code>Ctrl+P</code> Print · <code>Ctrl+Enter</code> Page Break · <code>Ctrl+\</code> Toggle Outline.</p>
-      <p style="margin-top:8px;"><strong>Clipboard Paste:</strong> Modern browsers restrict reading clipboard via script unless permission is granted; press <code>Ctrl+V</code> directly inside the editor if prompted.</p>
-      <p style="margin-top:8px;"><strong>Structuring Modes:</strong> <strong>Native Mode</strong> (default, local Python NLP) and <strong>Manual Mode</strong> run with zero AI API calls. <strong>Smart Mode</strong> is optional and maps source block IDs without writing prose.</p>
-      <p style="margin-top:8px;"><strong>Pagination &amp; Equations:</strong> Visual editing uses a continuous white page canvas with manual page-break dividers; true page fitting occurs during DOCX, PDF, and browser Print export. Equations insert as styled text; LaTeX exports images as commented placeholders.</p>
+      <p><strong>Shortcuts:</strong> <code>Ctrl+B</code> Bold · <code>Ctrl+I</code> Italic · <code>Ctrl+U</code> Underline · <code>Ctrl+Z/Y</code> Undo/Redo · <code>Ctrl+A</code> Select All · <code>Ctrl+F</code> Find &amp; Replace · <code>Ctrl+S</code> Save · <code>Ctrl+P</code> Print · <code>Ctrl+Enter</code> Page Break · <code>Ctrl+\</code> Outline.</p>
+      <p style="margin-top:8px;"><strong>Clipboard Paste:</strong> Browsers gate script clipboard access; press <code>Ctrl+V</code> directly in the editor if prompted.</p>
+      <p style="margin-top:8px;"><strong>Native Structuring Engine:</strong> Runs locally without Gemini API; optional Gemini mode only maps block IDs and never fabricates text.</p>
     </div>
     <div class="modal-footer"><button class="btn btn-primary" onclick="APP.closeModal('helpModal')">Got it</button></div>
   </div>
