@@ -579,23 +579,37 @@ test('EXPORT DOM-based Markdown & LaTeX honor headings, tables, and export optio
   assert.doesNotMatch(texFile.content, /\\bibliography\{references\}/);
 });
 
-test('HTML, CSS & JS static integration checks (upload hero, 3-step workflow, 7-menu bar, collapsed sidebars)', () => {
+test('HTML, CSS & JS static integration checks (restored Experience A hero & animations, guided workflow, 7-menu collapsed workspace)', () => {
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const wsHtml = fs.readFileSync(path.join(ROOT, 'workspace.html'), 'utf8');
   const wsCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'workspace.css'), 'utf8');
+  const homeCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'home.css'), 'utf8');
   const stylesCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'styles.css'), 'utf8');
   const appJs = fs.readFileSync(path.join(ROOT, 'static', 'js', 'app.js'), 'utf8');
 
-  // Homepage: primary upload hero, paste notes, secondary actions, 3-step guided workflow, gold accents
-  assert.match(indexHtml, /id="uploadHeroCard"/);
-  assert.match(indexHtml, /id="homeFileInput"/);
-  assert.match(indexHtml, /id="homePasteInput"/);
-  assert.match(indexHtml, /id="startStructuringBtn"/);
-  assert.match(indexHtml, /id="actionImportBtn"/);
+  // Homepage Experience A: original animated hero + 3D preview, 3 primary actions, examples/templates/projects, 4-step guided workflow (no startup video overlay)
+  assert.doesNotMatch(indexHtml, /id="videoIntroOverlay"/);
+  assert.doesNotMatch(indexHtml, /id="introVideo"/);
+  assert.match(indexHtml, /class="hero-preview"/);
+  assert.match(indexHtml, /id="structureModeBtn"/);
+  assert.match(indexHtml, /id="importModeBtn"/);
+  assert.match(indexHtml, /id="tryExampleBtn"/);
+  assert.match(indexHtml, /id="gwInitialFileInput"/);
+  assert.match(indexHtml, /id="gwPasteInput"/);
   assert.match(indexHtml, /id="samplesGrid"/);
+  assert.match(indexHtml, /id="templatesGrid"/);
+  assert.match(indexHtml, /id="projectsGrid"/);
   assert.match(indexHtml, /id="guidedWorkflowModal"/);
   assert.match(indexHtml, /gwTemplateCardsGrid/);
+  assert.match(indexHtml, /class="loading-book"/);
   assert.match(indexHtml, /escapeHtml\(String\(p\.title/);
+  // Original palette & animations preserved with reduced-motion accessibility guard
+  assert.match(stylesCss, /--col-primary:\s*#2563EB/);
+  assert.match(stylesCss, /@keyframes page-flip/);
+  assert.match(stylesCss, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(homeCss, /\.hero-preview/);
+  assert.match(homeCss, /\.upload-banner/);
+  assert.match(wsHtml, /class="loading-book"/);
   // Workspace: collapsed sidebars by default, 7 menus (File..Help), bottom status bar, overflow toolbar
   assert.match(wsHtml, /class="workspace-shell left-collapsed right-collapsed"/);
   assert.match(wsHtml, /id="wsMenubar"/);
@@ -610,7 +624,6 @@ test('HTML, CSS & JS static integration checks (upload hero, 3-step workflow, 7-
   assert.match(wsCss, /\.ws-left\.mobile-open/);
   assert.match(wsCss, /\.ws-right\.mobile-open/);
   assert.match(wsCss, /@media print/);
-  assert.match(stylesCss, /--col-gold/);
   assert.match(appJs, /closeMobilePanels\(\)/);
   assert.match(appJs, /mode === 'structured'/);
   assert.match(appJs, /menu-dropdown\.open/);

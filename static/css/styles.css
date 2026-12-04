@@ -12,16 +12,13 @@
   --col-border:      #E6EAF2;
   --col-border-2:    #D0D7E8;
 
-  --col-primary:     #1E293B;
-  --col-primary-2:   #0F172A;
-  --col-secondary:   #B4821D;
-  --col-accent:      #C59B27;
-  --col-gold:        #9A6B11;
-  --col-gold-soft:   #FCF8EB;
-  --col-gold-border: #E5D19A;
+  --col-primary:     #2563EB;
+  --col-primary-2:   #1D4ED8;
+  --col-secondary:   #4F46E5;
+  --col-accent:      #6366F1;
 
   --col-success:     #10B981;
-  --col-warning:     #D97706;
+  --col-warning:     #F59E0B;
   --col-danger:      #EF4444;
   --col-info:        #0EA5E9;
   --col-highlight:   #FFF8E7;
@@ -34,10 +31,10 @@
   --col-text-xlight: #CBD5E1;
 
   /* Gradient */
-  --grad-primary: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);
-  --grad-soft:    linear-gradient(135deg, #FCF8EB 0%, #F8FAFC 100%);
-  --grad-card:    linear-gradient(145deg, #FFFFFF 0%, #FAFBFD 100%);
-  --grad-hero:    linear-gradient(135deg, #1E293B, #9A6B11, #1E293B);
+  --grad-primary: linear-gradient(135deg, #2563EB 0%, #4F46E5 50%, #7C3AED 100%);
+  --grad-soft:    linear-gradient(135deg, #EFF6FF 0%, #F0F0FF 100%);
+  --grad-card:    linear-gradient(145deg, #FFFFFF 0%, #F8FAFF 100%);
+  --grad-hero:    linear-gradient(135deg, #2563EB, #7C3AED, #EC4899, #2563EB);
 
   /* Typography */
   --font-ui:      'Inter', system-ui, sans-serif;
@@ -1311,5 +1308,15 @@ select.input {
   .ws-header, .ws-left, .ws-right, .editor-toolbar, #loadingOverlay, #toast { display: none !important; }
   .ws-editor { width: 100%; }
   .page { box-shadow: none; margin: 0; }
+}
+
+/* ── Reduced-Motion Accessibility Support ───────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .reveal { opacity: 1 !important; transform: none !important; }
 }
 

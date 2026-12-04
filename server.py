@@ -803,15 +803,6 @@ def workspace():
     return send_from_directory(BASE_DIR, "workspace.html")
 
 
-@app.route("/showcase-video", methods=["GET"])
-@app.route("/watermark-removed-i_have_given_you_the_vedio_ju.mp4", methods=["GET"])
-def showcase_video():
-    target = "watermark-removed-i_have_given_you_the_vedio_ju.mp4"
-    if not os.path.exists(os.path.join(BASE_DIR, target)):
-        return jsonify({"error": "Showcase video not available"}), 404
-    return send_from_directory(BASE_DIR, target, mimetype="video/mp4")
-
-
 @app.route("/api/health", methods=["GET"])
 def health():
     if not GEMINI_API_KEY:

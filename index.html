@@ -3,236 +3,514 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="ResearchAI — Transform raw research notes, PDFs, and DOCX manuscripts into structured academic documents using predefined templates without fabricating facts.">
-  <title>ResearchAI — Research Document Structuring Workspace</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230F172A'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%23C59B27' stroke-width='2.5'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='30' fill='%23F6E3A6'%3ER%3C/text%3E%3C/svg%3E">
+  <meta name="description" content="ResearchAI — AI Research Workspace. Structure scattered notes into academic templates verbatim, edit in a clean Google Docs-inspired workspace, and export to PDF & DOCX.">
+  <meta name="keywords" content="research structuring, academic writing, IEEE template, APA template, thesis workspace, PDF export, DOCX export">
+  <title>ResearchAI — Intelligent Research Workspace</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563EB'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='34' fill='white'%3E%E2%9A%9B%3C/text%3E%3C/svg%3E">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="static/css/styles.css">
   <link rel="stylesheet" href="static/css/home.css">
 </head>
+
 <body class="home-page">
 
-  <!-- ── Minimal Navigation ──────────────────────────────────── -->
-  <header class="site-nav" role="banner">
+  <!-- ── Original Ambient Background Elements ──────────────── -->
+  <div class="bg-element bg-el-1" aria-hidden="true"></div>
+  <div class="bg-element bg-el-2" aria-hidden="true"></div>
+  <div class="bg-element bg-el-3" aria-hidden="true"></div>
+
+  <!-- ── Original Floating Pill Navigation ─────────────────── -->
+  <nav class="site-nav" role="navigation" aria-label="Main navigation">
     <div class="nav-inner">
       <a class="nav-logo" href="/" aria-label="ResearchAI Home">
-        <div class="nav-logo-icon" aria-hidden="true">R</div>
+        <div class="nav-logo-icon" aria-hidden="true">⚛</div>
         <span class="nav-logo-text">Research<span>AI</span></span>
       </a>
 
-      <nav class="nav-links" aria-label="Primary navigation">
-        <button class="nav-link" onclick="scrollToSection('uploadHero')">Structure Research</button>
-        <button class="nav-link" onclick="scrollToSection('examples')">Try an Example</button>
-        <button class="nav-link" onclick="scrollToSection('documents')">My Documents</button>
-      </nav>
+      <div class="nav-links" role="menubar">
+        <button class="nav-link" role="menuitem" onclick="scrollToSection('features')">Features</button>
+        <button class="nav-link" role="menuitem" onclick="scrollToSection('examples')">Examples</button>
+        <button class="nav-link" role="menuitem" onclick="scrollToSection('templates')">Templates</button>
+        <button class="nav-link" role="menuitem" onclick="scrollToSection('projects')">Documents</button>
+        <button class="nav-link" role="menuitem" onclick="scrollToSection('upload-section')">Upload</button>
+      </div>
 
       <div class="nav-cta">
-        <button class="btn btn-secondary btn-sm" id="navEditExistingBtn" onclick="openWorkspace('mode-import')">
-          Edit Existing Document
+        <div class="ws-status" id="apiStatus" role="status" aria-live="polite" title="Native structuring runs offline; Gemini adds optional Smart classification">
+          <div class="ws-status-dot loading" id="statusDot"></div>
+          <span id="statusText">Checking…</span>
+        </div>
+        <button class="btn btn-primary btn-sm" id="openWorkspaceBtn" onclick="openGuidedWorkflow(1)" aria-label="Structure My Research">
+          Structure Research →
         </button>
       </div>
     </div>
-  </header>
+  </nav>
 
-  <!-- ── Main Content ────────────────────────────────────────── -->
+  <!-- ── Main Content ──────────────────────────────────────── -->
   <main class="home-main" role="main">
 
-    <!-- Primary Focus: Upload & Paste Research Content Hero -->
-    <section class="upload-hero" id="uploadHero" aria-labelledby="heroHeading">
-      <div class="hero-eyebrow">Deterministic Academic Structuring · Works Without Generative AI</div>
-      <h1 class="hero-title" id="heroHeading">
-        Transform raw research notes into<br>formatted academic documents
-      </h1>
-      <p class="hero-sub">
-        Upload multi-file PDF, DOCX, or TXT sources or paste your notes directly.
-        Classify original paragraphs verbatim into an academic template, verify every section, and export cleanly.
-      </p>
+    <!-- ════════════════════════════════════════════════════
+         EXPERIENCE A — ORIGINAL HERO SECTION & ANIMATIONS
+    ═══════════════════════════════════════════════════════ -->
+    <section class="hero" aria-label="Hero section" id="hero">
 
-      <div class="upload-hero-card" id="uploadHeroCard">
-        <div class="upload-hero-grid">
-          <!-- Left: Multi-file Upload -->
-          <div class="upload-col">
-            <label class="field-label" for="homeFileInput">Upload Research Files (PDF, DOCX, TXT)</label>
-            <div class="drop-area" id="homeDropZone">
-              <input type="file" id="homeFileInput" multiple
-                     accept=".pdf,.docx,.txt,.md,.rtf,.csv,.html,.htm"
-                     aria-label="Upload research files (PDF, DOCX, TXT)">
-              <div class="drop-icon" aria-hidden="true">📄</div>
-              <div class="drop-title">Drop files here or click to browse</div>
-              <div class="drop-sub">Multiple PDF, DOCX, and TXT files supported</div>
-            </div>
-            <div class="queued-files-list" id="homeFileList" aria-live="polite"></div>
+      <div class="hero-content">
+        <div class="hero-badge" role="status" aria-label="Native and AI Structuring Engine">
+          <div class="hero-badge-dot" aria-hidden="true"></div>
+          ResearchAI Engine · Native NLP + Optional Gemini
+        </div>
+
+        <h1 class="hero-title">
+          Structure Better<br>
+          <span class="accent">Research</span><br>
+          <span class="hero-typing-line">
+            <span id="typingText">Without Fabrication</span>
+            <span class="typing-cursor" aria-hidden="true"></span>
+          </span>
+        </h1>
+
+        <p class="hero-subtitle">
+          Transform scattered notes, PDFs, and DOCX manuscripts into clean,
+          formatted academic papers. Classify your exact paragraphs into predefined
+          templates, refine in our Google Docs-inspired editor, and export genuinely to PDF &amp; DOCX.
+        </p>
+
+        <div class="hero-stats" aria-label="Platform capabilities">
+          <div>
+            <div class="hero-stat-value">10</div>
+            <div class="hero-stat-label">Academic Templates</div>
           </div>
-
-          <!-- Right: Paste Raw Research Notes -->
-          <div class="paste-col">
-            <label class="field-label" for="homeDocTitleInput">Working Title (Optional)</label>
-            <input type="text" id="homeDocTitleInput" class="input" placeholder="e.g., Campus Microgrid Telemetry Study" style="margin-bottom:10px;">
-
-            <label class="field-label" for="homePasteInput">Or Paste Raw Research Notes</label>
-            <textarea id="homePasteInput" class="input home-paste-box" rows="6"
-                      placeholder="Paste headings, methods, observations, tabular measurements, or citations directly here…"></textarea>
+          <div class="hero-stat-divider" aria-hidden="true"></div>
+          <div>
+            <div class="hero-stat-value">3</div>
+            <div class="hero-stat-label">Structuring Modes</div>
+          </div>
+          <div class="hero-stat-divider" aria-hidden="true"></div>
+          <div>
+            <div class="hero-stat-value">100%</div>
+            <div class="hero-stat-label">Source Verbatim</div>
+          </div>
+          <div class="hero-stat-divider" aria-hidden="true"></div>
+          <div>
+            <div class="hero-stat-value">7</div>
+            <div class="hero-stat-label">Export Formats</div>
           </div>
         </div>
 
-        <div class="upload-hero-footer">
-          <span class="hero-guarantee">✓ Preserves verbatim text &amp; sources · Zero fabricated claims or citations</span>
-          <button class="btn btn-primary btn-lg" id="startStructuringBtn" onclick="startGuidedFromHero()">
-            Review &amp; Structure Research →
+        <!-- Primary Experience A Actions -->
+        <div class="hero-actions">
+          <button class="btn btn-primary btn-xl btn-ripple" onclick="openGuidedWorkflow(1)" id="structureModeBtn" aria-label="Structure My Research">
+            🧩 Structure My Research
+          </button>
+          <button class="btn btn-secondary btn-xl" onclick="openWorkspace('mode-import')" id="importModeBtn" aria-label="Edit Existing Document">
+            📂 Edit Existing Document
+          </button>
+          <button class="btn btn-secondary btn-xl" onclick="scrollToSection('examples')" id="tryExampleBtn" aria-label="Try an Example">
+            🧪 Try an Example
           </button>
         </div>
+
+        <div class="hero-trust" aria-label="Quick actions">
+          <div class="trust-avatars" aria-hidden="true">
+            <span class="trust-avatar">👩‍🔬</span>
+            <span class="trust-avatar">👨‍🎓</span>
+            <span class="trust-avatar">👩‍💻</span>
+            <span class="trust-avatar">👨‍🏫</span>
+          </div>
+          <span>Works offline with Native NLP · <a href="/workspace?mode=blank" style="color:var(--col-primary);font-weight:600;text-decoration:none;">Open Blank Editor</a></span>
+        </div>
       </div>
 
-      <!-- Secondary Quick Actions -->
-      <div class="secondary-actions-bar" role="group" aria-label="Secondary document actions">
-        <button class="sec-action-link" id="actionImportBtn" onclick="openWorkspace('mode-import')">
-          <span aria-hidden="true">📂</span> Edit Existing Document (Bypass Structuring)
-        </button>
-        <span class="sec-sep" aria-hidden="true">·</span>
-        <button class="sec-action-link" id="actionExamplesBtn" onclick="scrollToSection('examples')">
-          <span aria-hidden="true">🧪</span> Try an Example
-        </button>
-        <span class="sec-sep" aria-hidden="true">·</span>
-        <button class="sec-action-link" id="actionDocumentsBtn" onclick="scrollToSection('documents')">
-          <span aria-hidden="true">📁</span> My Documents
-        </button>
-        <span class="sec-sep" aria-hidden="true">·</span>
-        <button class="sec-action-link" id="actionBlankBtn" onclick="openWorkspace('mode-blank')">
-          <span aria-hidden="true">📝</span> Start Blank Draft
-        </button>
+      <!-- Right: Original 3D Interactive Workspace Preview -->
+      <div class="hero-preview" aria-hidden="true">
+        <div class="preview-workspace">
+
+          <div class="preview-float-card citation" style="min-width:130px;">
+            <div class="float-card-title">📚 Source Trace</div>
+            <div class="float-card-val">100%</div>
+            <div class="float-card-sub">IEEE · APA · ACM</div>
+          </div>
+
+          <div class="preview-main-card">
+            <div class="preview-chrome">
+              <div class="chrome-dots" aria-hidden="true">
+                <div class="chrome-dot"></div>
+                <div class="chrome-dot"></div>
+                <div class="chrome-dot"></div>
+              </div>
+              <div class="chrome-title">ResearchAI Workspace — Smart Parking System.docx</div>
+              <div class="chrome-badge">✦ Native NLP</div>
+            </div>
+
+            <div class="preview-body">
+              <div class="preview-sidebar">
+                <div class="preview-section-block">
+                  <div class="preview-label">Template Sections</div>
+                  <div class="preview-skel accent" style="width:90%;height:8px;margin-bottom:6px;"></div>
+                  <div class="preview-skel" style="width:70%;margin-bottom:4px;margin-left:8px;"></div>
+                  <div class="preview-skel" style="width:80%;margin-bottom:4px;margin-left:8px;"></div>
+                  <div class="preview-skel" style="width:65%;margin-bottom:4px;margin-left:8px;"></div>
+                  <div class="preview-skel" style="width:75%;margin-bottom:4px;margin-left:8px;"></div>
+                  <div class="preview-skel" style="width:60%;margin-left:8px;"></div>
+                </div>
+                <div class="preview-section-block">
+                  <div class="preview-label">Fidelity Score</div>
+                  <div class="preview-score-mini">
+                    <span class="preview-score-num">100</span>
+                  </div>
+                </div>
+                <div class="preview-section-block">
+                  <div class="preview-label">Engine</div>
+                  <div style="display:flex;align-items:center;gap:5px;margin-top:2px;">
+                    <div style="width:7px;height:7px;border-radius:50%;background:#10B981;animation:pulse-dot 2s ease-in-out infinite;"></div>
+                    <span style="font-size:9px;color:#64748B;font-weight:600;">Active · Verbatim</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="preview-doc">
+                <div class="preview-skel h2" style="width:85%;height:12px;margin-bottom:12px;"></div>
+                <div class="preview-skel" style="width:95%;margin-bottom:6px;"></div>
+                <div class="preview-skel" style="width:90%;margin-bottom:6px;"></div>
+                <div class="preview-skel" style="width:88%;margin-bottom:6px;"></div>
+                <div class="preview-skel" style="width:70%;margin-bottom:16px;"></div>
+                <div class="preview-skel h2" style="width:55%;height:10px;margin-bottom:10px;opacity:0.1;"></div>
+                <div class="preview-skel" style="width:95%;margin-bottom:6px;"></div>
+                <div class="preview-skel" style="width:85%;margin-bottom:6px;"></div>
+
+                <div class="preview-ai-bubble">
+                  <div class="preview-ai-orb"></div>
+                  Mapped Block B3 → Methodology (page 1 preserved)
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Original Floating Knowledge Graph SVG Card -->
+          <div class="preview-float-card graph" style="min-width:120px;">
+            <div class="float-card-title">🕸 Section Graph</div>
+            <svg class="preview-graph-svg" viewBox="0 0 70 50" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <line x1="35" y1="25" x2="15" y2="15" stroke="#E6EAF2" stroke-width="1.5" class="graph-line"/>
+              <line x1="35" y1="25" x2="55" y2="15" stroke="#E6EAF2" stroke-width="1.5" class="graph-line"/>
+              <line x1="35" y1="25" x2="20" y2="40" stroke="#E6EAF2" stroke-width="1.5" class="graph-line"/>
+              <line x1="35" y1="25" x2="50" y2="40" stroke="#E6EAF2" stroke-width="1.5" class="graph-line"/>
+              <line x1="15" y1="15" x2="55" y2="15" stroke="rgba(37,99,235,0.3)" stroke-width="1" class="graph-line"/>
+              <circle cx="35" cy="25" r="5" fill="#2563EB" class="graph-node"/>
+              <circle cx="15" cy="15" r="3.5" fill="#4F46E5" class="graph-node"/>
+              <circle cx="55" cy="15" r="3.5" fill="#4F46E5" class="graph-node"/>
+              <circle cx="20" cy="40" r="3" fill="#7C3AED" class="graph-node"/>
+              <circle cx="50" cy="40" r="3" fill="#7C3AED" class="graph-node"/>
+              <circle cx="5" cy="8" r="2" fill="#CBD5E1" class="graph-node"/>
+              <circle cx="65" cy="8" r="2" fill="#CBD5E1" class="graph-node"/>
+            </svg>
+          </div>
+
+          <div class="preview-float-card quality" style="min-width:110px;">
+            <div class="float-card-title">⭐ Deterministic</div>
+            <div class="float-card-val" style="color:#10B981;">0</div>
+            <div class="float-card-sub">Fabricated Claims</div>
+          </div>
+
+        </div>
       </div>
     </section>
 
-    <!-- Try an Example (Built-In Fictional Research Datasets) -->
-    <section class="home-section" id="examples" aria-labelledby="examplesTitle">
-      <div class="section-head">
-        <div>
-          <span class="section-kicker">Demonstration Data</span>
-          <h2 class="section-heading" id="examplesTitle">Try an Example</h2>
-          <p class="section-lead">Fictional sample datasets loaded directly into the 3-step review, format selection, structuring, editing, and export workflow.</p>
+    <!-- ════════════════════════════════════════════════════
+         ORIGINAL STATS STRIP & CAPABILITIES GRID
+    ═══════════════════════════════════════════════════════ -->
+    <div class="stats-strip reveal" role="list" aria-label="Platform highlights">
+      <div class="stat-card" role="listitem">
+        <div class="stat-card-value">Native</div>
+        <div class="stat-card-label">Offline NLP Structurer</div>
+      </div>
+      <div class="stat-card" role="listitem">
+        <div class="stat-card-value">10</div>
+        <div class="stat-card-label">Academic Templates</div>
+      </div>
+      <div class="stat-card" role="listitem">
+        <div class="stat-card-value">PDF/DOCX</div>
+        <div class="stat-card-label">Genuine Round-Trip Export</div>
+      </div>
+      <div class="stat-card" role="listitem">
+        <div class="stat-card-value">0 AI Needed</div>
+        <div class="stat-card-label">Full Core Editing Offline</div>
+      </div>
+    </div>
+
+    <section class="section reveal" id="features" aria-labelledby="featuresTitle">
+      <div class="section-label" aria-hidden="true">⚡ Capabilities</div>
+      <h2 class="section-title" id="featuresTitle">Built for real academic workflows</h2>
+      <p class="section-subtitle">
+        Every paragraph you write or upload stays intact and traceable—paired with a clean Google Docs-inspired editor and deterministic exports.
+      </p>
+
+      <div class="features-grid">
+        <div class="feature-card" tabindex="0">
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">🧠</span></div>
+          <div class="feature-title">Native Research Classification</div>
+          <div class="feature-desc">Pure-Python TF-IDF, n-gram, heading detection, regex, and ambiguity analysis classifies raw notes cleanly offline without inventing a word.</div>
+        </div>
+        <div class="feature-card" tabindex="0">
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">📝</span></div>
+          <div class="feature-title">Google Docs-Inspired Editor</div>
+          <div class="feature-desc">Clean page canvas with collapsed-by-default sidebars, 7-menu bar, styles, fonts, tables, images, page setup, find/replace, and print preview.</div>
+        </div>
+        <div class="feature-card" tabindex="0">
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">🔍</span></div>
+          <div class="feature-title">Review Before You Export</div>
+          <div class="feature-desc">Edit extracted OCR/PDF blocks inline, inspect ambiguous or missing sections, drag-and-drop block mappings, and check provenance.</div>
+        </div>
+        <div class="feature-card" tabindex="0">
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">🎓</span></div>
+          <div class="feature-title">Deterministic Templates</div>
+          <div class="feature-desc">IEEE, APA, ACM, General Research, Literature Review, Technical Report, Project Report, Thesis, Case Study, and Blank templates.</div>
+        </div>
+        <div class="feature-card" tabindex="0">
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">📤</span></div>
+          <div class="feature-title">Genuine Multi-Format Export</div>
+          <div class="feature-desc">Download authentic OOXML DOCX, paginated PDF, RTF, clean Markdown, LaTeX, HTML, and TXT with margins, orientation, and headers.</div>
+        </div>
+        <div class="feature-card" tabindex="0">
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">✨</span></div>
+          <div class="feature-title">Optional Gemini Assist</div>
+          <div class="feature-desc">When configured, enable Smart ID classification or opt-in grammar/clarity preview—always preserving original content as source of truth.</div>
         </div>
       </div>
+    </section>
+
+    <!-- ════════════════════════════════════════════════════
+         ORIGINAL UPLOAD BANNER (Wired to Guided Workflow)
+    ═══════════════════════════════════════════════════════ -->
+    <div class="upload-banner reveal" id="upload-section" role="region" aria-label="Quick research upload">
+      <div class="upload-float-icons" aria-hidden="true">
+        <span class="upload-icon-3d">📄</span>
+        <span class="upload-icon-3d">📋</span>
+        <span class="upload-icon-3d">📑</span>
+      </div>
+
+      <div>
+        <h2 class="upload-banner-title">Start structuring your research files</h2>
+        <p class="upload-banner-sub">
+          Upload multiple PDFs, DOCX, or TXT files, review extracted text, pick an academic template,<br>
+          and organize every paragraph cleanly without fabrication.
+        </p>
+      </div>
+      <div class="upload-banner-actions">
+        <button class="btn btn-white btn-lg" id="bannerUploadTriggerBtn" onclick="openGuidedWorkflow(1)" aria-label="Upload or paste notes in guided workflow">
+          🧩 Structure My Research
+        </button>
+        <button class="btn btn-white-outline btn-lg" onclick="openWorkspace('mode-import')" aria-label="Edit existing document">
+          📂 Edit Existing Doc
+        </button>
+      </div>
+    </div>
+
+    <!-- ════════════════════════════════════════════════════
+         BUILT-IN EXAMPLES ("Try an Example")
+    ═══════════════════════════════════════════════════════ -->
+    <section class="section reveal" id="examples" aria-labelledby="examplesTitle">
+      <div class="section-label">🧪 Demonstration Data</div>
+      <h2 class="section-title" id="examplesTitle">Try an Example</h2>
+      <p class="section-subtitle">
+        Load any fictional sample dataset straight into our 6-step structuring, editing, and export pipeline—no account or API key required.
+      </p>
 
       <div class="examples-grid" id="samplesGrid">
-        <!-- Populated from /api/samples -->
+        <!-- Populated dynamically from /api/samples -->
       </div>
     </section>
 
-    <!-- My Documents (Saved Local Drafts) -->
-    <section class="home-section" id="documents" aria-labelledby="docsTitle">
-      <div class="section-head">
+    <!-- ════════════════════════════════════════════════════
+         MY DOCUMENTS (Original Cards Grid, XSS-Safe)
+    ═══════════════════════════════════════════════════════ -->
+    <section class="section reveal" id="projects" aria-labelledby="projectsTitle">
+      <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:var(--space-8);">
         <div>
-          <span class="section-kicker">Saved Workspace Drafts</span>
-          <h2 class="section-heading" id="docsTitle">My Documents</h2>
+          <div class="section-label">📁 My Documents</div>
+          <h2 class="section-title" id="projectsTitle" style="margin-bottom:0;">Recent Research</h2>
         </div>
-        <button class="btn btn-secondary btn-sm" id="docsImportBtn" onclick="openWorkspace('mode-import')">
-          Import Existing File
-        </button>
+        <button class="btn btn-secondary btn-sm" onclick="openWorkspace('mode-blank')" aria-label="Start blank document">+ Blank Document →</button>
       </div>
 
       <div class="projects-grid" id="projectsGrid">
-        <!-- Populated from localStorage researchai_projects -->
+        <div class="project-card new-card" onclick="openGuidedWorkflow(1)" role="button" aria-label="Structure new research document" tabindex="0"
+             onkeydown="if(event.key==='Enter') openGuidedWorkflow(1)">
+          <div class="new-card-icon" aria-hidden="true">+</div>
+          <div class="new-card-text">Structure Research Document</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ════════════════════════════════════════════════════
+         TEMPLATES GALLERY (Original Grid, All 10 Templates)
+    ═══════════════════════════════════════════════════════ -->
+    <section class="section reveal" id="templates" aria-labelledby="templatesTitle">
+      <div class="section-label">📋 Templates</div>
+      <h2 class="section-title" id="templatesTitle">Start from an academic template</h2>
+      <p class="section-subtitle">
+        Predefined deterministic templates governing section ordering, margins, fonts, column counts, headers/footers, and citation rules.
+      </p>
+
+      <div class="templates-grid" id="templatesGrid">
+        <!-- Populated dynamically from /api/templates -->
       </div>
     </section>
 
   </main>
 
+  <!-- ── Footer ────────────────────────────────────────────── -->
   <footer class="site-footer" role="contentinfo">
     <div class="footer-inner">
-      <span>ResearchAI — Academic Research Structuring Platform</span>
-      <span>Native NLP Engine Ready · Zero AI Required for Core Workflow</span>
+      <div class="footer-copy">
+        © 2026 ResearchAI — Intelligent Research Structuring Workspace.
+      </div>
+      <div style="display:flex;align-items:center;gap:var(--space-3);">
+        <span class="badge badge-accent">📚 Native NLP Active</span>
+        <span class="badge badge-success">✓ Zero Fabrication</span>
+      </div>
     </div>
   </footer>
 
+  <!-- ── Original Loading Overlay (Book Page-Turn + AI Core) ── -->
+  <div id="loadingOverlay" role="dialog" aria-modal="true" aria-label="Processing research" aria-live="polite">
+    <div style="display:flex;align-items:center;gap:24px;">
+      <div class="loading-book" aria-hidden="true">
+        <div class="book-page"></div>
+        <div class="book-page"></div>
+        <div class="book-page"></div>
+        <div class="book-spine"></div>
+      </div>
+      <div class="ai-core" aria-hidden="true">
+        <div class="ai-core-ring"></div>
+        <div class="ai-core-ring"></div>
+        <div class="ai-core-ring"></div>
+        <div class="ai-core-dot"></div>
+      </div>
+    </div>
+    <div class="loading-messages">
+      <div class="loading-title" id="loadingTitle">Processing your research…</div>
+      <div class="loading-subtitle" id="loadingMsg">Extracting source blocks…</div>
+    </div>
+    <div class="loading-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+      <div class="loading-progress-fill" id="loadingProgress"></div>
+    </div>
+  </div>
+
   <!-- ════════════════════════════════════════════════════════
-       3-STEP GUIDED STRUCTURING WORKFLOW MODAL
+       GUIDED RESEARCH STRUCTURING WORKFLOW MODAL (EXPERIENCE B)
+       1. Input · 2. Review Extracted · 3. Template · 4. Structure & Review · 5. Open Editor
   ═════════════════════════════════════════════════════════ -->
   <div class="modal-backdrop" id="guidedWorkflowModal" role="dialog" aria-modal="true" aria-labelledby="gwModalTitle">
-    <div class="modal modal-wide" style="max-width:960px;width:96%;">
+    <div class="modal" style="max-width:940px;width:96%;">
       <div class="modal-header">
         <div>
-          <h2 class="modal-title" id="gwModalTitle">Guided Research Structuring</h2>
+          <h2 class="modal-title" id="gwModalTitle">Structure My Research</h2>
           <div style="font-size:12px;color:var(--col-text-muted);margin-top:2px;">
-            Step <span id="gwStepNum">1</span> of 3 — <span id="gwStepTitle">Review Source Content</span>
+            Step <span id="gwStepNum">1</span> of 4 — <span id="gwStepTitle">Upload files or paste raw content</span>
           </div>
         </div>
         <button class="btn btn-ghost btn-sm btn-icon" onclick="closeGuidedWorkflow()" aria-label="Close">✕</button>
       </div>
 
-      <!-- 3-Step Indicator -->
-      <div class="gw-stepper" id="gwStepper" aria-label="Three-step structuring progress">
-        <div class="gw-step-pill active" data-step="1">1. Review Source Content</div>
-        <div class="gw-step-pill" data-step="2">2. Choose Research Format</div>
-        <div class="gw-step-pill" data-step="3">3. Review Structured Content</div>
+      <div class="gw-stepper" id="gwStepper" aria-label="Guided structuring steps">
+        <div class="gw-step-pill active" data-step="1">1. Upload or Paste</div>
+        <div class="gw-step-pill" data-step="2">2. Review Extracted Content</div>
+        <div class="gw-step-pill" data-step="3">3. Select Template</div>
+        <div class="gw-step-pill" data-step="4">4. Structure &amp; Open Editor</div>
       </div>
 
-      <div class="modal-body gw-body">
+      <div class="modal-body" style="max-height:70vh;overflow-y:auto;">
 
-        <!-- STEP 1: Review Source Content -->
+        <!-- Step 1: Upload files or paste raw content -->
         <div class="gw-pane active" id="gw-step-1">
+          <div class="gw-input-split">
+            <div>
+              <label class="fmt-label" for="gwInitialFileInput">Upload Research Files (PDF, DOCX, TXT)</label>
+              <div class="gw-dropzone" id="gwDropZone">
+                <input type="file" id="gwInitialFileInput" multiple accept=".pdf,.docx,.txt,.md,.rtf,.csv,.html,.htm" aria-label="Upload research files">
+                <div style="font-size:26px;margin-bottom:6px;" aria-hidden="true">📁</div>
+                <div style="font-size:13px;font-weight:600;">Drop files or click to browse</div>
+                <div style="font-size:11.5px;color:var(--col-text-light);margin-top:3px;">Multiple PDF, DOCX, and TXT files supported</div>
+              </div>
+              <div id="gwStep1QueuedChips" class="gw-file-chips"></div>
+              <div style="margin-top:12px;">
+                <div class="fmt-label" style="margin-bottom:6px;">Or Load a Built-In Example</div>
+                <div id="gwExampleQuickButtons" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+              </div>
+            </div>
+            <div>
+              <label class="fmt-label" for="gwDocTitleInput">Working Document Title (Optional)</label>
+              <input type="text" id="gwDocTitleInput" class="input" placeholder="e.g., Smart Parking Occupancy Study" style="margin-bottom:10px;">
+              <label class="fmt-label" for="gwPasteInput">Or Paste Raw Research Notes</label>
+              <textarea id="gwPasteInput" class="input" rows="8" placeholder="Paste methods, observations, measurements, tables, or references…"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Review extracted content (Edit, Add/Remove files, Limitations) -->
+        <div class="gw-pane" id="gw-step-2">
           <div class="gw-step1-bar">
             <div class="gw-files-box">
               <div class="gw-subhead">
-                <span>Source Files &amp; Inputs (<strong id="gwFileCount">0</strong>)</span>
+                <span>Source Files (<strong id="gwFileCount">0</strong>)</span>
                 <label class="btn btn-secondary btn-xs" style="cursor:pointer;">
                   + Add File
                   <input type="file" id="gwAddFileInput" multiple accept=".pdf,.docx,.txt,.md,.rtf,.csv,.html,.htm" class="hidden" aria-label="Add another source file">
                 </label>
               </div>
-              <div id="gwStep1FileChips" class="gw-file-chips"></div>
+              <div id="gwReviewFileChips" class="gw-file-chips"></div>
             </div>
             <div class="gw-limitations-note" role="note">
-              <strong>Extraction Limitations:</strong> Legacy <code>.doc</code> binary files are not supported (save as <code>.docx</code>, <code>.pdf</code>, or <code>.txt</code>). PDF multi-column text and complex tables linearize sequentially; Word native OMML equations and vector charts are omitted. Correct any extraction quirks inline below.
+              <strong>Extraction Limitations:</strong> Legacy <code>.doc</code> binary files are unsupported. Multi-column PDF text &amp; tables linearize sequentially; embedded Word OMML equations &amp; charts are omitted. Edit any extracted block inline below to fix extraction quirks.
             </div>
           </div>
 
-          <div class="gw-subhead" style="margin:12px 0 6px;">
+          <div class="gw-subhead" style="margin-bottom:6px;">
             <span>Extracted Source Blocks (<strong id="gwBlockCount">0</strong> blocks · <span id="gwWordCount">0</span> words)</span>
-            <span style="font-size:11.5px;color:var(--col-text-muted);">Original file &amp; page metadata preserved · Edit block text directly to fix extraction errors</span>
+            <span style="font-size:11px;color:var(--col-text-muted);">Original file &amp; page preserved · Inline editing allowed</span>
           </div>
-          <div id="gwExtractedPreview" class="gw-scroll-list" style="max-height:320px;"></div>
+          <div id="gwExtractedPreview" class="gw-scroll-list" style="max-height:300px;"></div>
         </div>
 
-        <!-- STEP 2: Choose Research Format (8 Visual Templates) -->
-        <div class="gw-pane" id="gw-step-2">
+        <!-- Step 3: Select Research Template (Visual Previews) -->
+        <div class="gw-pane" id="gw-step-3">
           <div class="gw-two-col-wide">
             <div>
-              <div class="gw-subhead" style="margin-bottom:8px;">Select Academic Template Format</div>
+              <div class="gw-subhead" style="margin-bottom:8px;">Choose Academic Format</div>
               <div id="gwTemplateCardsGrid" class="gw-visual-tpl-grid"></div>
             </div>
             <div>
               <div class="gw-subhead" style="margin-bottom:8px;">Deterministic Template Specification</div>
-              <div id="gwTemplatePreviewBox" class="gw-preview-box" style="max-height:400px;"></div>
+              <div id="gwTemplatePreviewBox" class="gw-preview-box" style="max-height:380px;"></div>
             </div>
           </div>
         </div>
 
-        <!-- STEP 3: Review Structured Content -->
-        <div class="gw-pane" id="gw-step-3">
+        <!-- Step 4: Structure & Review -> Open in Editor -->
+        <div class="gw-pane" id="gw-step-4">
           <div class="gw-step3-topbar">
             <div id="gwReviewSummary" class="gw-review-summary"></div>
             <div class="gw-engine-controls">
-              <span class="gw-mode-pill" id="gwActiveEngineBadge">Engine: Native NLP (No AI)</span>
-              <button type="button" class="btn btn-secondary btn-xs" id="gwOptGeminiBtn" onclick="runOptionalGeminiStep3()">
+              <span class="gw-mode-pill" id="gwActiveEngineBadge">Engine: Native NLP (Default · No AI)</span>
+              <button type="button" class="btn btn-secondary btn-xs" id="gwOptGeminiBtn" onclick="runOptionalGeminiClassification()">
                 Re-run with Gemini (Optional)
               </button>
             </div>
           </div>
-
           <div id="gwMissingBanner" class="gw-missing-banner hidden"></div>
-
           <div class="gw-two-col">
             <div>
-              <div class="gw-subhead" style="margin-bottom:6px;">Template Section Assignments (Correct Before Opening)</div>
-              <div id="gwAssignedList" class="gw-scroll-list" style="max-height:310px;"></div>
+              <div class="gw-subhead" style="margin-bottom:6px;">Template Section Assignments</div>
+              <div id="gwAssignedList" class="gw-scroll-list" style="max-height:290px;"></div>
             </div>
             <div>
               <div class="gw-subhead" style="margin-bottom:6px;">Unassigned &amp; Ambiguous Source Blocks</div>
-              <div id="gwUnassignedList" class="gw-scroll-list" style="max-height:310px;"></div>
+              <div id="gwUnassignedList" class="gw-scroll-list" style="max-height:290px;"></div>
             </div>
           </div>
         </div>
@@ -241,9 +519,9 @@
 
       <div class="modal-footer" style="justify-content:space-between;">
         <button class="btn btn-secondary" id="gwBackBtn" onclick="gwPrevStep()" style="visibility:hidden;">← Back</button>
-        <div style="display:flex;gap:8px;align-items:center;">
+        <div style="display:flex;gap:8px;">
           <button class="btn btn-ghost" onclick="closeGuidedWorkflow()">Cancel</button>
-          <button class="btn btn-primary" id="gwNextBtn" onclick="gwNextStep()">Choose Research Format →</button>
+          <button class="btn btn-primary" id="gwNextBtn" onclick="gwNextStep()">Review Extracted Content →</button>
         </div>
       </div>
     </div>
@@ -252,24 +530,74 @@
   <!-- ── Toast ─────────────────────────────────────────────── -->
   <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
+  <!-- ── Scripts ───────────────────────────────────────────── -->
   <script src="/static/js/app.js"></script>
   <script>
-    const ALLOWED_FORMAT_IDS = [
+    const PREFERRED_FORMAT_IDS = [
       'ieee', 'apa', 'general', 'literature_review',
       'technical_report', 'university_report', 'thesis', 'case_study'
     ];
 
-    let heroUploadedFiles = []; // { name, session_id, session_token, blocks, pages, words, type }
     let gwStep = 1;
     let gwTemplates = [];
+    let gwAllTemplates = [];
     let gwSamples = [];
     let gwSelectedTemplate = 'ieee';
     let gwSelectedMode = 'native';
-    let gwBlocks = [];
+    let gwQueuedFiles = [];
     let gwSourceFiles = [];
+    let gwBlocks = [];
     let gwStructuredResult = null;
     let gwGeminiReady = false;
 
+    // ── Original Scroll Reveal ──────────────────────────────
+    const revealObserver = new IntersectionObserver((entries) => {
+      entries.forEach(e => {
+        if (e.isIntersecting) {
+          e.target.classList.add('revealed');
+          revealObserver.unobserve(e.target);
+        }
+      });
+    }, { threshold: 0.08 });
+    document.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+
+    // ── Original Typing Animation ───────────────────────────
+    const typingPhrases = [
+      'Without Fabrication',
+      'for PhD Scholars',
+      'for Publications',
+      'with Native NLP',
+      'for Researchers',
+    ];
+    let phraseIdx = 0, charIdx = 0, deleting = false;
+    const typingEl = document.getElementById('typingText');
+
+    function typeWriter() {
+      if (!typingEl) return;
+      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduced) { typingEl.textContent = typingPhrases[0]; return; }
+      const phrase = typingPhrases[phraseIdx];
+      if (!deleting) {
+        typingEl.textContent = phrase.slice(0, charIdx + 1);
+        charIdx++;
+        if (charIdx === phrase.length) {
+          deleting = true;
+          setTimeout(typeWriter, 2200);
+          return;
+        }
+      } else {
+        typingEl.textContent = phrase.slice(0, charIdx - 1);
+        charIdx--;
+        if (charIdx === 0) {
+          deleting = false;
+          phraseIdx = (phraseIdx + 1) % typingPhrases.length;
+        }
+      }
+      setTimeout(typeWriter, deleting ? 60 : 90);
+    }
+    setTimeout(typeWriter, 1000);
+
+    // ── Navigation & Ripple ─────────────────────────────────
     function scrollToSection(id) {
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -283,28 +611,96 @@
       window.location.href = '/workspace' + query;
     }
 
-    async function loadInitialCatalogs() {
+    document.querySelectorAll('.btn-ripple').forEach(btn => {
+      btn.addEventListener('click', function(e) {
+        const rect = btn.getBoundingClientRect();
+        const size = Math.max(rect.width, rect.height) * 2;
+        const ripple = document.createElement('span');
+        ripple.className = 'ripple';
+        ripple.style.cssText = `width:${size}px;height:${size}px;left:${e.clientX - rect.left - size/2}px;top:${e.clientY - rect.top - size/2}px;`;
+        btn.appendChild(ripple);
+        ripple.addEventListener('animationend', () => ripple.remove());
+      });
+    });
+
+    window.addEventListener('scroll', () => {
+      const nav = document.querySelector('.site-nav');
+      if (!nav) return;
+      if (window.scrollY > 10) {
+        nav.style.paddingTop = '10px';
+        nav.style.paddingBottom = '10px';
+      } else {
+        nav.style.paddingTop = '14px';
+        nav.style.paddingBottom = '14px';
+      }
+    }, { passive: true });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeGuidedWorkflow();
+      }
+    });
+
+    // ── Load Catalogs (Templates, Samples, Recent Docs, Status) ──
+    async function loadCatalogs() {
       try {
         const [tRes, sRes, hRes] = await Promise.all([
           fetch('/api/templates').then(r => r.json()).catch(() => ({ templates: [] })),
           fetch('/api/samples').then(r => r.json()).catch(() => ({ samples: [] })),
           fetch('/api/health').then(r => r.json()).catch(() => ({ status: 'offline' })),
         ]);
-        const allTpls = tRes.templates || [];
-        gwTemplates = allTpls.filter(t => ALLOWED_FORMAT_IDS.includes(t.id));
-        if (!gwTemplates.length) gwTemplates = allTpls;
+        gwAllTemplates = tRes.templates || [];
+        gwTemplates = gwAllTemplates.filter(t => PREFERRED_FORMAT_IDS.includes(t.id));
+        if (!gwTemplates.length) gwTemplates = gwAllTemplates;
         gwSamples = sRes.samples || [];
         gwGeminiReady = hRes.status === 'ok';
+
+        const dot = document.getElementById('statusDot');
+        const txt = document.getElementById('statusText');
+        if (gwGeminiReady) {
+          if (dot) dot.className = 'ws-status-dot';
+          if (txt) txt.textContent = `Native + ${hRes.model || 'Gemini'}`;
+        } else {
+          if (dot) dot.className = 'ws-status-dot';
+          if (txt) txt.textContent = 'Native Engine Ready';
+        }
+
+        renderTemplatesGrid();
         renderExamplesGrid();
-        renderStep2Templates();
+        renderGwExampleQuickButtons();
+        renderStep3Templates();
       } catch { /* graceful offline fallback */ }
     }
 
-    // ── Built-In Examples ("Try an Example") ──────────────────
+    function renderTemplatesGrid() {
+      const grid = document.getElementById('templatesGrid');
+      if (!grid || !gwAllTemplates.length) return;
+      grid.innerHTML = '';
+      gwAllTemplates.forEach(t => {
+        const card = document.createElement('div');
+        card.className = 'template-card';
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
+        card.setAttribute('aria-label', `${t.name} template`);
+        card.innerHTML = `
+          <div class="template-icon" aria-hidden="true">${escapeHtml(t.icon || '📄')}</div>
+          <div class="template-info">
+            <div class="template-name">${escapeHtml(t.name)}</div>
+            <div class="template-desc">${escapeHtml(t.description)}</div>
+            <span class="template-fmt">${escapeHtml(t.short_name || t.id.toUpperCase())} · ${t.layout?.columns || 1}-col</span>
+          </div>`;
+        card.onclick = () => {
+          gwSelectedTemplate = t.id;
+          openGuidedWorkflow(1);
+        };
+        card.onkeydown = (e) => { if (e.key === 'Enter') card.click(); };
+        grid.appendChild(card);
+      });
+    }
+
     function renderExamplesGrid() {
       const grid = document.getElementById('samplesGrid');
       if (!grid || !gwSamples.length) return;
-      // Show primary 3 examples prominently + any extra cleanly
       grid.innerHTML = '';
       gwSamples.forEach(s => {
         const card = document.createElement('div');
@@ -313,9 +709,9 @@
           <div class="sample-badge">${escapeHtml(s.badge || 'Demonstration Example')}</div>
           <div class="sample-title">${escapeHtml(s.short_label)}</div>
           <div class="sample-desc">${escapeHtml(s.description)}</div>
-          <div class="sample-meta">${s.block_count} source blocks · ${s.source_count} file(s) · Suggested: ${escapeHtml(s.template_id.toUpperCase())}</div>
+          <div class="sample-meta">${s.block_count} blocks · ${s.source_count} file(s) · Template: ${escapeHtml(s.template_id.toUpperCase())}</div>
           <div class="sample-actions">
-            <button class="btn btn-primary btn-xs" onclick="startWorkflowFromSample('${escapeHtml(s.id)}')">Try Example Workflow →</button>
+            <button class="btn btn-primary btn-xs" onclick="launchExampleWorkflow('${escapeHtml(s.id)}')">Try Example Workflow →</button>
             <a class="btn btn-ghost btn-xs" href="/api/samples/${escapeHtml(s.id)}?download=1&format=txt">TXT</a>
             <a class="btn btn-ghost btn-xs" href="/api/samples/${escapeHtml(s.id)}?download=1&format=docx">DOCX</a>
             <a class="btn btn-ghost btn-xs" href="/api/samples/${escapeHtml(s.id)}?download=1&format=pdf">PDF</a>
@@ -325,31 +721,23 @@
       });
     }
 
-    // ── My Documents (localStorage) ───────────────────────────
-    function renderMyDocuments() {
+    function renderRecentProjects() {
       const grid = document.getElementById('projectsGrid');
       if (!grid) return;
-      const saved = JSON.parse(localStorage.getItem('researchai_projects') || '[]');
-      if (!saved.length) {
-        grid.innerHTML = `
-          <div class="empty-recent-card">
-            <div style="font-weight:600;color:var(--col-text);">No saved documents yet</div>
-            <div style="font-size:12.5px;color:var(--col-text-muted);margin-top:4px;">Structure your notes or import an existing paper—saved snapshots and drafts will appear here.</div>
-          </div>`;
-        return;
-      }
-      grid.innerHTML = '';
-      saved.slice(0, 6).forEach(p => {
+      const projects = JSON.parse(localStorage.getItem('researchai_projects') || '[]');
+      projects.slice(0, 4).forEach(p => {
         const card = document.createElement('div');
         card.className = 'project-card';
         card.setAttribute('role', 'button');
         card.setAttribute('tabindex', '0');
+        card.setAttribute('aria-label', `Open project: ${p.title}`);
         card.innerHTML = `
+          <div class="project-card-icon" aria-hidden="true">${escapeHtml(String(p.icon || '📄'))}</div>
           <div class="project-card-title">${escapeHtml(String(p.title || 'Untitled Document'))}</div>
           <div class="project-card-meta">${escapeHtml(String(p.meta || 'Saved locally'))}</div>
           <div class="project-card-footer">
-            <span class="text-xs text-muted">${escapeHtml(String(p.updated || 'Recent'))}</span>
-            <span style="font-size:12px;color:var(--col-gold);font-weight:600;">Open in Editor →</span>
+            <span class="project-score">Saved Draft</span>
+            <span class="text-sm text-muted">${escapeHtml(String(p.updated || 'Recent'))}</span>
           </div>`;
         card.onclick = () => openWorkspace('project-' + p.id);
         card.onkeydown = (e) => { if (e.key === 'Enter') card.click(); };
@@ -357,7 +745,26 @@
       });
     }
 
-    // ── Homepage Upload Handling ──────────────────────────────
+    // ── Guided Structuring Workflow (Steps 1 -> 4 -> Workspace Editor) ──
+    function openGuidedWorkflow(step = 1) {
+      gwStep = step;
+      renderStep1Queued();
+      updateGwStepUI();
+      document.getElementById('guidedWorkflowModal')?.classList.add('open');
+    }
+
+    function closeGuidedWorkflow() {
+      document.getElementById('guidedWorkflowModal')?.classList.remove('open');
+    }
+
+    function renderGwExampleQuickButtons() {
+      const box = document.getElementById('gwExampleQuickButtons');
+      if (!box) return;
+      box.innerHTML = gwSamples.map(s =>
+        `<button type="button" class="btn btn-secondary btn-xs" onclick="launchExampleWorkflow('${escapeHtml(s.id)}')">${escapeHtml(s.short_label)}</button>`
+      ).join('');
+    }
+
     async function uploadFilesBatch(fileList) {
       if (!fileList || !fileList.length) return null;
       const fd = new FormData();
@@ -368,69 +775,31 @@
       return data;
     }
 
-    function renderHeroFileList() {
-      const box = document.getElementById('homeFileList');
+    function renderStep1Queued() {
+      const box = document.getElementById('gwStep1QueuedChips');
       if (!box) return;
-      if (!heroUploadedFiles.length) { box.innerHTML = ''; return; }
-      box.innerHTML = heroUploadedFiles.map((f, idx) => `
+      box.innerHTML = gwQueuedFiles.map((f, idx) => `
         <div class="queued-chip">
           <span>📄 ${escapeHtml(f.name)} (${f.words} words)</span>
-          <button type="button" onclick="removeHeroFile(${idx})" aria-label="Remove ${escapeHtml(f.name)}">✕</button>
+          <button type="button" onclick="removeQueuedFile(${idx})" aria-label="Remove ${escapeHtml(f.name)}">✕</button>
         </div>
       `).join('');
     }
 
-    function removeHeroFile(idx) {
-      heroUploadedFiles.splice(idx, 1);
-      renderHeroFileList();
+    function removeQueuedFile(idx) {
+      gwQueuedFiles.splice(idx, 1);
+      renderStep1Queued();
     }
 
-    async function startGuidedFromHero() {
-      const pasteVal = document.getElementById('homePasteInput')?.value?.trim() || '';
-      if (!heroUploadedFiles.length && !pasteVal) {
-        showToast('Upload at least one PDF/DOCX/TXT file or paste research notes first.', 'error');
-        return;
-      }
-
-      gwSourceFiles = [];
-      gwBlocks = [];
-      let blockCounter = 1;
-
-      heroUploadedFiles.forEach(f => {
-        gwSourceFiles.push({ id: f.id, name: f.name, words: f.words, pages: f.pages });
-        (f.blocks || []).forEach(b => {
-          gwBlocks.push({ ...b, id: `B${blockCounter++}`, position: gwBlocks.length });
-        });
-      });
-
-      if (pasteVal) {
-        const r = await fetch('/api/extract-blocks', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: pasteVal }),
-        });
-        const data = await r.json();
-        if (!r.ok) { showToast(data.error || 'Extraction failed', 'error'); return; }
-        gwSourceFiles.push({ id: 'pasted_notes', name: 'Pasted Notes', words: data.total_words || 0, pages: 1 });
-        (data.blocks || []).forEach(b => {
-          gwBlocks.push({ ...b, id: `B${blockCounter++}`, filename: 'Pasted Notes', position: gwBlocks.length });
-        });
-      }
-
-      gwStep = 1;
-      gwStructuredResult = null;
-      renderStep1Review();
-      updateGwStepUI();
-      document.getElementById('guidedWorkflowModal')?.classList.add('open');
-    }
-
-    async function startWorkflowFromSample(sampleId) {
+    async function launchExampleWorkflow(sampleId) {
+      showLoading('Loading demonstration example…');
       try {
         const r = await fetch(`/api/samples/${encodeURIComponent(sampleId)}`);
         const data = await r.json();
+        hideLoading();
         if (!r.ok) throw new Error(data.error || 'Failed to load example');
-        gwSelectedTemplate = ALLOWED_FORMAT_IDS.includes(data.sample?.template_id) ? data.sample.template_id : 'ieee';
-        const titleInput = document.getElementById('homeDocTitleInput');
+        gwSelectedTemplate = PREFERRED_FORMAT_IDS.includes(data.sample?.template_id) ? data.sample.template_id : 'ieee';
+        const titleInput = document.getElementById('gwDocTitleInput');
         if (titleInput && data.sample?.title) titleInput.value = data.sample.title;
         gwSourceFiles = (data.files || []).map((f, i) => ({
           id: `sample_${i}`,
@@ -439,59 +808,30 @@
           pages: f.pages || 1,
         }));
         gwBlocks = (data.blocks || []).map((b, i) => ({ ...b, id: b.id || `B${i + 1}`, position: i }));
-        gwStep = 1;
         gwStructuredResult = null;
-        renderStep1Review();
+        gwStep = 2;
+        renderStep2Extracted();
         updateGwStepUI();
         document.getElementById('guidedWorkflowModal')?.classList.add('open');
         showToast(`Loaded example: ${data.sample?.short_label} (Demonstration Data)`, 'success');
       } catch (err) {
+        hideLoading();
         showToast(err.message, 'error');
       }
     }
 
-    // ── Guided 3-Step Workflow State ──────────────────────────
-    function closeGuidedWorkflow() {
-      document.getElementById('guidedWorkflowModal')?.classList.remove('open');
-    }
-
-    function updateGwStepUI() {
-      const titles = {
-        1: 'Review Source Content',
-        2: 'Choose Research Format',
-        3: 'Review Structured Content',
-      };
-      document.getElementById('gwStepNum').textContent = String(gwStep);
-      document.getElementById('gwStepTitle').textContent = titles[gwStep] || '';
-      document.querySelectorAll('.gw-pane').forEach((el, i) => el.classList.toggle('active', i + 1 === gwStep));
-      document.querySelectorAll('.gw-step-pill').forEach(el => {
-        const s = Number(el.dataset.step);
-        el.classList.toggle('active', s === gwStep);
-        el.classList.toggle('done', s < gwStep);
-      });
-      const backBtn = document.getElementById('gwBackBtn');
-      const nextBtn = document.getElementById('gwNextBtn');
-      if (backBtn) backBtn.style.visibility = gwStep > 1 ? 'visible' : 'hidden';
-      if (nextBtn) {
-        if (gwStep === 1) nextBtn.textContent = 'Choose Research Format →';
-        else if (gwStep === 2) nextBtn.textContent = 'Classify & Review Structure →';
-        else nextBtn.textContent = 'Open in Editor →';
-      }
-    }
-
-    // Step 1: Review, Correct, Add or Remove Source Files
-    function renderStep1Review() {
+    function renderStep2Extracted() {
       document.getElementById('gwFileCount').textContent = String(gwSourceFiles.length);
       document.getElementById('gwBlockCount').textContent = String(gwBlocks.length);
       const totalWords = gwBlocks.reduce((acc, b) => acc + (b.text.trim() ? b.text.trim().split(/\s+/).length : 0), 0);
       document.getElementById('gwWordCount').textContent = totalWords.toLocaleString();
 
-      const chipsEl = document.getElementById('gwStep1FileChips');
+      const chipsEl = document.getElementById('gwReviewFileChips');
       if (chipsEl) {
         chipsEl.innerHTML = gwSourceFiles.map(sf => `
           <div class="queued-chip">
             <span>📄 ${escapeHtml(sf.name)} · ${sf.pages || 1}p</span>
-            <button type="button" onclick="removeStep1Source('${escapeHtml(sf.name)}')" aria-label="Remove source ${escapeHtml(sf.name)}">✕</button>
+            <button type="button" onclick="removeStep2Source('${escapeHtml(sf.name)}')" aria-label="Remove source ${escapeHtml(sf.name)}">✕</button>
           </div>
         `).join('');
       }
@@ -499,14 +839,14 @@
       const listEl = document.getElementById('gwExtractedPreview');
       if (listEl) {
         if (!gwBlocks.length) {
-          listEl.innerHTML = '<div style="padding:16px;text-align:center;color:var(--col-text-muted);font-size:13px;">No extracted blocks remain. Add a file above to continue.</div>';
+          listEl.innerHTML = '<div style="padding:16px;text-align:center;color:var(--col-text-muted);font-size:13px;">No extracted blocks remain. Add a file above.</div>';
           return;
         }
         listEl.innerHTML = gwBlocks.map((b, idx) => `
           <div class="gw-block-item">
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--col-text-light);margin-bottom:4px;">
               <span><code>${escapeHtml(b.id)}</code> · <strong>${escapeHtml(b.filename)}</strong> (Page ${b.page || 1})</span>
-              <span>${b.detected_heading ? `Detected heading: <strong>${escapeHtml(b.detected_heading)}</strong>` : 'Paragraph block'}</span>
+              <span>${b.detected_heading ? `Heading: <strong>${escapeHtml(b.detected_heading)}</strong>` : 'Paragraph block'}</span>
             </div>
             <textarea id="gwEditBlock-${idx}" name="gwEditBlock-${idx}" class="input gw-edit-block" rows="3"
                       aria-label="Edit extracted text for ${escapeHtml(b.id)}"
@@ -516,22 +856,21 @@
       }
     }
 
-    function updateBlockText(idx, newVal) {
+    function updateBlockText(idx, val) {
       if (gwBlocks[idx]) {
-        gwBlocks[idx].text = newVal;
+        gwBlocks[idx].text = val;
         const words = gwBlocks.reduce((acc, b) => acc + (b.text.trim() ? b.text.trim().split(/\s+/).length : 0), 0);
         document.getElementById('gwWordCount').textContent = words.toLocaleString();
       }
     }
 
-    function removeStep1Source(filename) {
+    function removeStep2Source(filename) {
       gwSourceFiles = gwSourceFiles.filter(sf => sf.name !== filename);
       gwBlocks = gwBlocks.filter(b => b.filename !== filename).map((b, i) => ({ ...b, id: `B${i + 1}`, position: i }));
-      renderStep1Review();
+      renderStep2Extracted();
     }
 
-    // Step 2: 8 Visual Templates
-    function renderStep2Templates() {
+    function renderStep3Templates() {
       const grid = document.getElementById('gwTemplateCardsGrid');
       if (!grid || !gwTemplates.length) return;
       grid.innerHTML = gwTemplates.map(t => {
@@ -541,11 +880,8 @@
           : `<div class="wf-single"><span></span><span></span><span></span><span></span></div>`;
         return `
           <button type="button" class="gw-visual-tpl-card ${t.id === gwSelectedTemplate ? 'selected' : ''}"
-                  onclick="selectStep2Template('${escapeHtml(t.id)}')">
-            <div class="wf-page" aria-hidden="true">
-              <div class="wf-titlebar"></div>
-              ${wireframe}
-            </div>
+                  onclick="selectStep3Template('${escapeHtml(t.id)}')">
+            <div class="wf-page" aria-hidden="true"><div class="wf-titlebar"></div>${wireframe}</div>
             <div class="gw-tpl-card-info">
               <div class="gw-tpl-card-name">${escapeHtml(t.name)}</div>
               <div class="gw-tpl-card-meta">${escapeHtml(t.page?.size || 'A4')} · ${cols}-col · ${escapeHtml(t.citation_style?.name || 'Std')}</div>
@@ -570,8 +906,8 @@
             <div><strong>Heading Hierarchy:</strong> H1 ${h.h1 || 18}pt / H2 ${h.h2 || 13}pt / H3 ${h.h3 || 11}pt</div>
             <div><strong>Margins (T/R/B/L):</strong> ${m.top ?? 25}/${m.right ?? 25}/${m.bottom ?? 25}/${m.left ?? 25} mm</div>
           </div>
-          <div style="font-size:12px;margin:8px 0;"><strong>Reference Formatting (${escapeHtml(sel.citation_style?.name || '')}):</strong> ${escapeHtml(sel.citation_style?.reference_rule || '')}</div>
-          <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Section Hierarchy (${sel.sections?.length || 0} sections):</div>
+          <div style="font-size:12px;margin:8px 0;"><strong>References (${escapeHtml(sel.citation_style?.name || '')}):</strong> ${escapeHtml(sel.citation_style?.reference_rule || '')}</div>
+          <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Section Hierarchy (${sel.sections?.length || 0}):</div>
           <ol style="margin:0;padding-left:18px;font-size:12px;line-height:1.55;">
             ${(sel.sections || []).map(s => `<li>${escapeHtml(s.label)} <span style="color:var(--col-text-light);">(${s.required ? 'Required' : 'Optional'})</span></li>`).join('')}
           </ol>
@@ -580,15 +916,14 @@
       }
     }
 
-    function selectStep2Template(id) {
+    function selectStep3Template(id) {
       gwSelectedTemplate = id;
-      renderStep2Templates();
+      renderStep3Templates();
     }
 
-    // Step 3: Native Classification (Default) + Optional Gemini
-    async function runStep3Classification(mode = 'native') {
+    async function runStep4Structuring(mode = 'native') {
       gwSelectedMode = mode;
-      const title = document.getElementById('homeDocTitleInput')?.value?.trim() || '';
+      const title = document.getElementById('gwDocTitleInput')?.value?.trim() || '';
       const r = await fetch('/api/structure-research', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -605,10 +940,10 @@
         throw new Error(data.error || 'Structuring failed');
       }
       gwStructuredResult = data;
-      renderStep3Review();
+      renderStep4Review();
     }
 
-    async function runOptionalGeminiStep3() {
+    async function runOptionalGeminiClassification() {
       if (!gwGeminiReady) {
         showToast('Gemini API key not configured — Native Engine stays active offline.', 'info');
         return;
@@ -616,14 +951,14 @@
       const btn = document.getElementById('gwOptGeminiBtn');
       if (btn) btn.disabled = true;
       try {
-        await runStep3Classification('smart');
-        showToast('Re-classified source block IDs with Gemini (zero text modified).', 'success');
+        await runStep4Structuring('smart');
+        showToast('Re-classified source block IDs with Gemini (zero text rewritten).', 'success');
       } finally {
         if (btn) btn.disabled = false;
       }
     }
 
-    function renderStep3Review() {
+    function renderStep4Review() {
       const res = gwStructuredResult;
       if (!res) return;
       const tpl = res.template;
@@ -636,7 +971,7 @@
       const missingCount = (res.missing_sections || []).length;
 
       document.getElementById('gwActiveEngineBadge').textContent =
-        res.mode_used === 'smart' ? 'Engine: Gemini Smart Mode (Optional)' : 'Engine: Native NLP (No AI)';
+        res.mode_used === 'smart' ? 'Engine: Gemini Smart Mode (Optional)' : 'Engine: Native NLP (Default · No AI)';
 
       document.getElementById('gwReviewSummary').innerHTML = `
         <strong>${assignedCount}</strong> assigned · <strong>${unassignedCount}</strong> unassigned/ambiguous ·
@@ -649,7 +984,7 @@
         const reqMissing = (res.missing_sections || []).filter(m => m.required);
         if (reqMissing.length) {
           missingBanner.classList.remove('hidden');
-          missingBanner.innerHTML = `<strong>Missing Required Sections:</strong> ${reqMissing.map(m => escapeHtml(m.label)).join(', ')} (marked as explicit placeholders in the editor).`;
+          missingBanner.innerHTML = `<strong>Missing Required Sections:</strong> ${reqMissing.map(m => escapeHtml(m.label)).join(', ')} (preserved as explicit placeholders in the editor).`;
         } else {
           missingBanner.classList.add('hidden');
         }
@@ -680,7 +1015,7 @@
           `);
         });
       });
-      assignedEl.innerHTML = cards.length ? cards.join('') : '<div style="font-size:12px;color:var(--col-text-muted);padding:12px;">No blocks assigned yet. Use dropdowns on the right to assign blocks.</div>';
+      assignedEl.innerHTML = cards.length ? cards.join('') : '<div style="font-size:12px;color:var(--col-text-muted);padding:12px;">No blocks assigned yet.</div>';
 
       const unEl = document.getElementById('gwUnassignedList');
       const unIds = res.unassigned_ids || [];
@@ -689,7 +1024,7 @@
         if (!b) return '';
         const cands = (b.candidate_sections || []).map(c => `${c.label} (${c.score}%)`).join(', ');
         return `
-          <div class="gw-block-item" style="border-color:var(--col-gold-border);background:var(--col-gold-soft);">
+          <div class="gw-block-item" style="border-color:var(--col-warning);background:#FFFBEB;">
             <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--col-text-light);margin-bottom:4px;">
               <code>${escapeHtml(bid)} · ${escapeHtml(b.filename)}</code>
               <span>${escapeHtml((b.status || 'unassigned').toUpperCase())} (${b.confidence || 0}%)</span>
@@ -717,22 +1052,78 @@
         gwStructuredResult.unassigned_ids.push(bid);
       }
       gwStructuredResult._needsReassemble = true;
-      renderStep3Review();
+      renderStep4Review();
+    }
+
+    function updateGwStepUI() {
+      const titles = {
+        1: 'Upload files or paste raw content',
+        2: 'Review extracted content & fix errors',
+        3: 'Select a research template',
+        4: 'Structure & review section assignments',
+      };
+      document.getElementById('gwStepNum').textContent = String(gwStep);
+      document.getElementById('gwStepTitle').textContent = titles[gwStep] || '';
+      document.querySelectorAll('.gw-pane').forEach((el, i) => el.classList.toggle('active', i + 1 === gwStep));
+      document.querySelectorAll('.gw-step-pill').forEach(el => {
+        const s = Number(el.dataset.step);
+        el.classList.toggle('active', s === gwStep);
+        el.classList.toggle('done', s < gwStep);
+      });
+      const backBtn = document.getElementById('gwBackBtn');
+      const nextBtn = document.getElementById('gwNextBtn');
+      if (backBtn) backBtn.style.visibility = gwStep > 1 ? 'visible' : 'hidden';
+      if (nextBtn) {
+        if (gwStep === 1) nextBtn.textContent = 'Review Extracted Content →';
+        else if (gwStep === 2) nextBtn.textContent = 'Select Research Template →';
+        else if (gwStep === 3) nextBtn.textContent = 'Structure & Review Content →';
+        else nextBtn.textContent = 'Open in Document Editor →';
+      }
     }
 
     async function gwNextStep() {
       if (gwStep === 1) {
-        const activeBlocks = gwBlocks.filter(b => (b.text || '').trim().length > 0);
-        if (!activeBlocks.length) {
-          showToast('Add source content before choosing a template.', 'error');
+        const pasted = document.getElementById('gwPasteInput')?.value?.trim() || '';
+        if (!gwQueuedFiles.length && !pasted) {
+          showToast('Upload files, paste research notes, or click an example first.', 'error');
           return;
         }
-        renderStep2Templates();
+        gwSourceFiles = [];
+        gwBlocks = [];
+        let bIdx = 1;
+        gwQueuedFiles.forEach(f => {
+          gwSourceFiles.push({ id: f.id, name: f.name, words: f.words, pages: f.pages });
+          (f.blocks || []).forEach(b => gwBlocks.push({ ...b, id: `B${bIdx++}`, position: gwBlocks.length }));
+        });
+        if (pasted) {
+          const r = await fetch('/api/extract-blocks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: pasted }),
+          });
+          const data = await r.json();
+          if (!r.ok) { showToast(data.error || 'Extraction failed', 'error'); return; }
+          gwSourceFiles.push({ id: 'pasted_notes', name: 'Pasted Notes', words: data.total_words || 0, pages: 1 });
+          (data.blocks || []).forEach(b => gwBlocks.push({ ...b, id: `B${bIdx++}`, filename: 'Pasted Notes', position: gwBlocks.length }));
+        }
+        renderStep2Extracted();
         gwStep = 2;
       } else if (gwStep === 2) {
-        await runStep3Classification('native');
+        if (!gwBlocks.some(b => (b.text || '').trim().length > 0)) {
+          showToast('No source blocks available to structure.', 'error');
+          return;
+        }
+        renderStep3Templates();
         gwStep = 3;
       } else if (gwStep === 3) {
+        showLoading('Structuring source blocks…');
+        try {
+          await runStep4Structuring('native');
+        } finally {
+          hideLoading();
+        }
+        gwStep = 4;
+      } else if (gwStep === 4) {
         if (gwStructuredResult?._needsReassemble) {
           const r = await fetch('/api/assemble-document', {
             method: 'POST',
@@ -768,57 +1159,50 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-      loadInitialCatalogs();
-      renderMyDocuments();
+      renderRecentProjects();
+      loadCatalogs();
 
-      const homeFileInput = document.getElementById('homeFileInput');
-      if (homeFileInput) {
-        homeFileInput.addEventListener('change', async (e) => {
+      const gwInitIn = document.getElementById('gwInitialFileInput');
+      if (gwInitIn) {
+        gwInitIn.addEventListener('change', async (e) => {
           try {
             const data = await uploadFilesBatch(e.target.files);
             if (!data) return;
-            const okFiles = (data.files || []).filter(f => f.status === 'ok');
-            okFiles.forEach(f => {
-              const fileBlocks = (data.blocks || []).filter(b => b.filename === f.name);
-              heroUploadedFiles.push({
-                id: `${Date.now()}_${f.name}`,
-                name: f.name,
-                words: f.words || 0,
-                pages: f.pages || 1,
-                blocks: fileBlocks,
-              });
-            });
-            renderHeroFileList();
-            showToast(`Added ${okFiles.length} file(s)`, 'success');
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-          homeFileInput.value = '';
+            const ok = (data.files || []).filter(f => f.status === 'ok');
+            ok.forEach(f => gwQueuedFiles.push({
+              id: `${Date.now()}_${f.name}`,
+              name: f.name,
+              words: f.words || 0,
+              pages: f.pages || 1,
+              blocks: (data.blocks || []).filter(b => b.filename === f.name),
+            }));
+            renderStep1Queued();
+            showToast(`Added ${ok.length} file(s)`, 'success');
+          } catch (err) { showToast(err.message, 'error'); }
+          gwInitIn.value = '';
         });
       }
 
-      const gwAddInput = document.getElementById('gwAddFileInput');
-      if (gwAddInput) {
-        gwAddInput.addEventListener('change', async (e) => {
+      const gwAddIn = document.getElementById('gwAddFileInput');
+      if (gwAddIn) {
+        gwAddIn.addEventListener('change', async (e) => {
           try {
             const data = await uploadFilesBatch(e.target.files);
             if (!data) return;
-            const okFiles = (data.files || []).filter(f => f.status === 'ok');
+            const ok = (data.files || []).filter(f => f.status === 'ok');
             let idx = gwBlocks.length + 1;
-            okFiles.forEach(f => {
+            ok.forEach(f => {
               gwSourceFiles.push({ id: `${Date.now()}_${f.name}`, name: f.name, words: f.words || 0, pages: f.pages || 1 });
-              (data.blocks || []).filter(b => b.filename === f.name).forEach(b => {
-                gwBlocks.push({ ...b, id: `B${idx++}`, position: gwBlocks.length });
-              });
+              (data.blocks || []).filter(b => b.filename === f.name).forEach(b => gwBlocks.push({ ...b, id: `B${idx++}`, position: gwBlocks.length }));
             });
-            renderStep1Review();
-            showToast(`Added ${okFiles.length} file(s) to source review`, 'success');
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-          gwAddInput.value = '';
+            renderStep2Extracted();
+            showToast(`Added ${ok.length} file(s)`, 'success');
+          } catch (err) { showToast(err.message, 'error'); }
+          gwAddIn.value = '';
         });
       }
+
+      document.body.style.overflow = '';
     });
   </script>
 </body>

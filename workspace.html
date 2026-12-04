@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="ResearchAI Workspace — Integrated Google Docs-inspired editor for structured research manuscripts.">
   <title>ResearchAI Workspace</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230F172A'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%23C59B27' stroke-width='2.5'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='30' fill='%23F6E3A6'%3ER%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563EB'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='34' fill='white'%3E%E2%9A%9B%3C/text%3E%3C/svg%3E">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,7 +27,7 @@
   <header class="ws-top-chrome" role="banner">
     <div class="ws-header">
       <a href="/" class="ws-logo" aria-label="ResearchAI Home">
-        <div class="ws-logo-icon" aria-hidden="true">R</div>
+        <div class="ws-logo-icon" aria-hidden="true">⚛</div>
         <span class="ws-logo-text">Research<span>AI</span></span>
       </a>
 
@@ -607,11 +607,28 @@
   </aside>
 </div><!-- /.workspace-shell -->
 
-<!-- Loading Overlay & Toast -->
+<!-- Loading Overlay (Original Book Page-Turn + AI Core Rings) & Toast -->
 <div id="loadingOverlay" role="dialog" aria-modal="true" aria-label="Processing" aria-live="polite">
+  <div style="display:flex;align-items:center;gap:24px;">
+    <div class="loading-book" aria-hidden="true">
+      <div class="book-page"></div>
+      <div class="book-page"></div>
+      <div class="book-page"></div>
+      <div class="book-spine"></div>
+    </div>
+    <div class="ai-core" aria-hidden="true">
+      <div class="ai-core-ring"></div>
+      <div class="ai-core-ring"></div>
+      <div class="ai-core-ring"></div>
+      <div class="ai-core-dot"></div>
+    </div>
+  </div>
   <div class="loading-messages">
     <div class="loading-title" id="loadingTitle">Processing…</div>
     <div class="loading-subtitle" id="loadingMsg">Working on your document…</div>
+  </div>
+  <div class="loading-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+    <div class="loading-progress-fill" id="loadingProgress"></div>
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
