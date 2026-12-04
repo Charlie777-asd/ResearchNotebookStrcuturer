@@ -615,7 +615,7 @@ const APP = (() => {
     }
   }
 
-  // ── Gemini Health Status (Background / Settings Modal) ──────────
+  // ── Research Language Engine (RLE) Status (Background / Settings Modal) ──
   async function fetchHealthWithTimeout(timeoutMs = 8000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -631,18 +631,25 @@ const APP = (() => {
   async function checkHealth() {
     const dot = document.getElementById('wsStatusDot');
     const text = document.getElementById('wsStatusText');
+    const details = document.getElementById('rleModelDetails');
     try {
       const { ok, data } = await fetchHealthWithTimeout(8000);
       if (ok && data.status === 'ok') {
+        const cap = data.capabilities || {};
         if (dot) dot.className = 'ws-status-dot';
-        if (text) text.textContent = `Connected (${data.model || 'Gemini'})`;
+        if (text) text.textContent = cap.minilm_available ? 'RLE · MiniLM Ready' : 'RLE · Native Ready';
+        if (details) {
+          const rssMb = cap.rss_mb != null ? `${cap.rss_mb} MB RSS` : 'n/a';
+          const availMb = cap.system_available_mb != null ? `${cap.system_available_mb} MB free RAM` : 'n/a';
+          details.textContent = `MiniLM ONNX: ${cap.minilm_available ? 'cached' : 'fallback'} · Qwen GGUF: ${cap.qwen_available ? 'cached' : 'unavailable'} · Memory: ${rssMb} (${availMb})`;
+        }
       } else {
         if (dot) dot.className = 'ws-status-dot error';
-        if (text) text.textContent = data.configured === false ? 'Not configured (Native Mode Active)' : 'Unavailable';
+        if (text) text.textContent = 'Native Engine Active';
       }
     } catch {
       if (dot) dot.className = 'ws-status-dot error';
-      if (text) text.textContent = 'Offline (Native Mode Active)';
+      if (text) text.textContent = 'Offline (RLE Native Mode Active)';
     }
   }
 
@@ -1053,13 +1060,12 @@ const APP = (() => {
     return Array.from(found);
   }
 
-  // ── Structuring Modes (Native / Smart / Manual) ────────────────
+  // ── Structuring Modes (RLE / Manual) ──────────────────────────
   function setStructuringMode(mode) {
-    if (['native', 'smart', 'manual'].includes(mode)) {
-      structuringMode = mode;
-      const radio = document.querySelector(`input[name="structureMode"][value="${mode}"]`);
-      if (radio) radio.checked = true;
-    }
+    const normalized = mode === 'manual' ? 'manual' : 'native';
+    structuringMode = normalized;
+    const radio = document.querySelector(`input[name="structureMode"][value="${normalized}"]`);
+    if (radio) radio.checked = true;
   }
 
   async function structureResearchContent() {
@@ -1116,7 +1122,7 @@ const APP = (() => {
     setBlankModeVisibility(false);
     const usedMode = (res.mode_used || structuringMode || 'native').toLowerCase();
     setStructuringMode(usedMode);
-    setModeBadge(usedMode === 'native' ? 'Native Mode' : usedMode === 'smart' ? 'Smart Mode' : 'Manual Mode');
+    setModeBadge(usedMode === 'manual' ? 'Manual Mode' : 'RLE Mode');
 
     activeTemplateId = res.template_id || activeTemplateId;
     const sel = document.getElementById('templateSelect');
@@ -1430,8 +1436,53 @@ const APP = (() => {
   async function aiAction(action) {
     closeAiPopover();
     if (!selectedParaText) { showToast('Select some text first', 'error'); return; }
+    if (action === 'ask_selection') {
+      toggleAiDock(true);
+      if (window.AI_DOCK) {
+        AI_DOCK.setMode('ask');
+        AI_DOCK.askWithSelection(selectedParaText);
+      }
+      return;
+    }
     if (window.EDITOR) EDITOR.restoreSelection();
     await AI.rewriteSection(selectedParaText, action, 'section');
+  }
+
+  function getWorkspaceState() {
+    return {
+      templateId: activeTemplateId,
+      blocks: currentBlocks || [],
+      assignments: currentAssignments || {},
+      unassignedIds: currentUnassignedIds || [],
+      ambiguousIds: [],
+      html: window.EDITOR ? (EDITOR.getContent?.() || '') : '',
+    };
+  }
+
+  function navigateToCitation(targetLoc = '', snippet = '') {
+    const editorEl = document.getElementById('editorContent');
+    if (!editorEl) return false;
+    const cleanSnippet = (snippet || '').trim().slice(0, 60).toLowerCase();
+    const cleanLoc = (targetLoc || '').trim().toLowerCase();
+    const candidates = Array.from(editorEl.querySelectorAll('[data-block-id], h1, h2, h3, p, li, section'));
+    let matchEl = null;
+
+    if (cleanSnippet) {
+      matchEl = candidates.find(el => (el.textContent || '').toLowerCase().includes(cleanSnippet));
+    }
+    if (!matchEl && cleanLoc) {
+      matchEl = candidates.find(el => {
+        const bid = (el.getAttribute('data-block-id') || '').toLowerCase();
+        const txt = (el.textContent || '').toLowerCase();
+        return (bid && cleanLoc.includes(bid)) || txt.includes(cleanLoc);
+      });
+    }
+    if (!matchEl) return false;
+    matchEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const prevBg = matchEl.style.backgroundColor;
+    matchEl.style.backgroundColor = 'rgba(217, 160, 48, 0.22)';
+    setTimeout(() => { matchEl.style.backgroundColor = prevBg || ''; }, 2200);
+    return true;
   }
 
   function closeAiPopover() {
@@ -1695,6 +1746,8 @@ const APP = (() => {
     saveVersion,
     confirmSaveVersion,
     closeModal,
+    getWorkspaceState,
+    navigateToCitation,
   };
 })();
 window.APP = APP;

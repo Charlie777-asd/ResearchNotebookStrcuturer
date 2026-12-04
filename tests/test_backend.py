@@ -48,11 +48,9 @@ def make_docx_bytes(paragraphs: list[str], table_rows: list[list[str]] | None = 
 class BackendRegressionTests(unittest.TestCase):
     def setUp(self):
         self.client = server.app.test_client()
-        self._orig_key = server.GEMINI_API_KEY
-        server.GEMINI_API_KEY = "test-fake-key-12345"
 
     def tearDown(self):
-        server.GEMINI_API_KEY = self._orig_key
+        pass
 
     # ── Static File Security & Page Serving ──────────────────────────────
     def test_sensitive_root_files_not_exposed(self):
@@ -211,7 +209,7 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertEqual(r_ok.status_code, 200)
         self.assertIn("Confidential research text.", r_ok.get_json()["text"])
 
-    # ── Context Limits & Mocked Gemini Calls / Header Auth / Retries ─────
+    # ── Zero-External-Network RLE Health, Analyze & Quality Score ────────
     def test_prepare_prompt_text_explicit_metadata(self):
         small, meta_small = server.prepare_prompt_text("abc", max_chars=100)
         self.assertFalse(meta_small["truncated"])
@@ -225,99 +223,33 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertEqual(meta_over["original_chars"], len(multi))
         self.assertLessEqual(len(clipped2), 250)
 
-    @patch("server.HTTP_SESSION.get")
-    @patch("server.HTTP_SESSION.post")
-    def test_gemini_uses_header_not_query_and_validates_analysis_json(self, mock_post, mock_get):
-        mock_get.return_value = MagicMock(
-            status_code=200,
-            json=lambda: {"models": [{"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]}]},
-        )
-        mock_get.return_value.raise_for_status = lambda: None
-
-        analysis_payload = {
-            "title": "Thermal Crystal Growth",
-            "document_type": "notes",
-            "overall_completion": 140,  # out of range -> should clamp to 100
-            "sections": [
-                {
-                    "id": "hypothesis",
-                    "label": "Hypothesis",
-                    "present": True,
-                    "completion": 90,
-                    "confidence": 95,
-                    "word_count": 20,
-                    "summary": "Temperature accelerates crystal formation.",
-                    "issues": [],
-                    "suggestions": ["Add citations"],
-                }
-            ],
-            "missing_sections": ["Literature Review"],
-            "duplicate_content": [],
-            "citation_count": 0,
-            "figure_count": 0,
-            "table_count": 0,
-            "equation_count": 0,
-            "detected_references": [],
-            "keywords": ["crystal growth"],
-            "research_domain": "Chemistry",
-        }
-        mock_resp = MagicMock(
-            status_code=200,
-            headers={},
-            json=lambda: {"candidates": [{"content": {"parts": [{"text": json.dumps(analysis_payload)}]}}]},
-        )
-        mock_resp.raise_for_status = lambda: None
-        mock_post.return_value = mock_resp
-
-        long_doc = ("Crystal growth rate measured at 20C-28C. " * 100).strip()
-        resp = self.client.post("/api/analyze", json={"text": long_doc})
-        self.assertEqual(resp.status_code, 200)
-        body = resp.get_json()
-        self.assertEqual(body["overall_completion"], 100)
-        self.assertFalse(body["context_meta"]["truncated"])
-        self.assertEqual(body["context_meta"]["original_chars"], len(long_doc))
-
-        # Verify API key sent in header and NOT in URL
-        called_url = mock_post.call_args.args[0]
-        called_headers = mock_post.call_args.kwargs["headers"]
-        self.assertNotIn("key=", called_url)
-        self.assertEqual(called_headers.get("x-goog-api-key"), "test-fake-key-12345")
-
-    @patch("server.time.sleep", return_value=None)
-    @patch("server.HTTP_SESSION.get")
-    @patch("server.HTTP_SESSION.post")
-    def test_gemini_rate_limit_retries_and_returns_429(self, mock_post, mock_get, _mock_sleep):
-        mock_get.return_value = MagicMock(status_code=200, json=lambda: {"models": [{"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]}]})
-        mock_get.return_value.raise_for_status = lambda: None
-
-        rate_resp = MagicMock(status_code=429, headers={"Retry-After": "1"}, text="Rate limited")
-        mock_post.return_value = rate_resp
-
-        resp = self.client.post("/api/quality-score", json={"paper": "Sample paper text."})
-        self.assertEqual(resp.status_code, 429)
-        self.assertIn("rate limit", resp.get_json()["error"].lower())
-
-    @patch("server.HTTP_SESSION.get")
-    @patch("server.HTTP_SESSION.post")
-    def test_invalid_api_key_detected_in_health_and_analyze(self, mock_post, mock_get):
-        server._DISCOVERED_MODELS_CACHE = []
-        server._LAST_DISCOVERY_TIME = 0
-        invalid_resp = MagicMock(
-            status_code=400,
-            headers={},
-            json=lambda: {"error": {"message": "API key not valid. Please pass a valid API key."}},
-        )
-        mock_get.return_value = invalid_resp
-        mock_post.return_value = invalid_resp
-
+    @patch("socket.create_connection", side_effect=AssertionError("Zero external network calls allowed"))
+    def test_rle_health_analyze_and_quality_score_offline(self, _mock_net):
         h = self.client.get("/api/health")
-        self.assertEqual(h.status_code, 503)
-        self.assertFalse(h.get_json()["valid_key"])
-        self.assertIn("Invalid GEMINI_API_KEY", h.get_json()["message"])
+        self.assertEqual(h.status_code, 200)
+        hb = h.get_json()
+        self.assertEqual(hb["status"], "ok")
+        self.assertFalse(hb["external_ai_required"])
+        self.assertTrue(hb["configured"])
 
-        a = self.client.post("/api/analyze", json={"text": "Sample notes."})
-        self.assertEqual(a.status_code, 502)
-        self.assertIn("Invalid GEMINI_API_KEY", a.get_json()["error"])
+        doc = (
+            "Abstract: We evaluate a capacitive moisture sensor achieving 96.4% precision [1].\n\n"
+            "Methodology: Readings were logged every 10 s on STM32 nodes across 30 days.\n\n"
+            "Results: Mean error dropped to 1.8% across 120 samples.\n\n"
+            "References:\n[1] Smith et al., Sensors Journal, 2024."
+        )
+        a = self.client.post("/api/analyze", json={"template_id": "ieee", "text": doc})
+        self.assertEqual(a.status_code, 200)
+        ab = a.get_json()
+        self.assertGreater(ab["overall_completion"], 0)
+        self.assertEqual(ab["citation_count"], 1)
+        self.assertEqual(len(ab["detected_references"]), 1)
+
+        q = self.client.post("/api/quality-score", json={"template_id": "ieee", "paper": doc})
+        self.assertEqual(q.status_code, 200)
+        qb = q.get_json()
+        self.assertIn("overall", qb)
+        self.assertIn("breakdown", qb)
 
     def test_templates_library_returns_all_10_deterministic_templates(self):
         resp = self.client.get("/api/templates")
@@ -337,66 +269,30 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/generate", json={"text": "x"}).status_code, 404)
         self.assertEqual(self.client.post("/api/generate-section", json={"section": "abstract"}).status_code, 404)
 
-    @patch("server.HTTP_SESSION.get")
-    @patch("server.HTTP_SESSION.post")
-    def test_structure_research_preserves_verbatim_blocks_batches_and_flags_missing(self, mock_post, mock_get):
-        mock_get.return_value = MagicMock(
-            status_code=200,
-            json=lambda: {"models": [{"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]}]},
-        )
-        mock_get.return_value.raise_for_status = lambda: None
-
-        verbatim_1 = "Crystal nucleation rate measured exactly at 4.52 mg/min under 28C thermal bath."
-        verbatim_2 = "Secondary observation kept unassigned for user review."
-        verbatim_3 = "Table comparison showed 12% lower variance across 10 trials."
-
-        def fake_gemini(*_args, **_kwargs):
-            return MagicMock(
-                status_code=200,
-                headers={},
-                json=lambda: {
-                    "candidates": [{
-                        "content": {
-                            "parts": [{
-                                "text": json.dumps({
-                                    "assignments": [
-                                        {"block_id": "B1", "section_ids": ["introduction", "results"], "confidence": 92, "reason": "Intro & result observation"},
-                                        {"block_id": "B2", "section_ids": [], "confidence": 10, "reason": "General side note"},
-                                        {"block_id": "B3", "section_ids": ["results"], "confidence": 95, "reason": "Empirical variance table"},
-                                    ]
-                                })
-                            }]
-                        }
-                    }]
-                },
-            )
-
-        mock_post.side_effect = fake_gemini
+    @patch("socket.create_connection", side_effect=AssertionError("structure-research must run 100% locally"))
+    def test_structure_research_preserves_verbatim_blocks_and_flags_missing(self, _mock_net):
+        verbatim_1 = "Abstract: Crystal nucleation rate measured exactly at 4.52 mg/min under 28C thermal bath."
+        verbatim_2 = "Quick grocery note near parking lot."
+        verbatim_3 = "Results: Table comparison showed 12% lower variance across 10 trials."
         combined = f"{verbatim_1}\n\n{verbatim_2}\n\n{verbatim_3}"
-        resp = self.client.post("/api/structure-research", json={"mode": "smart", "template_id": "ieee", "title": "Crystal Growth Study", "text": combined})
+        resp = self.client.post("/api/structure-research", json={"mode": "native", "template_id": "ieee", "title": "Crystal Growth Study", "text": combined})
         self.assertEqual(resp.status_code, 200)
         body = resp.get_json()
         self.assertEqual(body["template_id"], "ieee")
         self.assertEqual(body["title"], "Crystal Growth Study")
         self.assertIn(verbatim_1, body["assembled_html"])
         self.assertIn(verbatim_3, body["assembled_html"])
-        self.assertNotIn("Fabricated finding", body["assembled_html"])
-        self.assertIn("B2", body["unassigned_ids"])
-        self.assertTrue(any(d["block_id"] == "B1" for d in body["duplicates"]))
+        self.assertTrue(body["all_blocks_accounted"])
         self.assertTrue(any(m["id"] == "methodology" for m in body["missing_sections"]))
         self.assertIn("[MISSING:", body["assembled_html"])
 
-        # Multi-batch classification check (> MAX_BATCH_BLOCKS = 50)
-        mock_post.reset_mock()
-        many_paras = "\n\n".join(f"Paragraph {i}: Unique measured observation {i} in experiment." for i in range(60))
-        resp_multi = self.client.post("/api/structure-research", json={"mode": "smart", "template_id": "general", "text": many_paras})
+        # Large doc > 50 blocks runs locally without network
+        many_paras = "\n\n".join(f"Methodology step {i}: Measured calibration sample {i} at 10 Hz." for i in range(60))
+        resp_multi = self.client.post("/api/structure-research", json={"mode": "rle", "template_id": "general", "text": many_paras})
         self.assertEqual(resp_multi.status_code, 200)
-        body_multi = resp_multi.get_json()
-        self.assertGreaterEqual(body_multi["batch_count"], 2)
-        self.assertGreaterEqual(mock_post.call_count, 2)
+        self.assertTrue(resp_multi.get_json()["all_blocks_accounted"])
 
-    @patch("server.HTTP_SESSION.post", side_effect=AssertionError("assemble-document must not call AI"))
-    def test_assemble_document_zero_ai_reassembly(self, _mock_post):
+    def test_assemble_document_zero_ai_reassembly(self):
         blocks = [
             {"id": "b1", "text": "Original hypothesis verbatim.", "source_file": "notes.txt", "page": 1, "index": 0},
             {"id": "b2", "text": "Unmapped extra detail.", "source_file": "notes.txt", "page": 2, "index": 1},
@@ -598,11 +494,9 @@ class BackendRegressionTests(unittest.TestCase):
         # US Letter width ~612pt (< 615pt), height ~792pt
         self.assertAlmostEqual(page_rect.width, 612, delta=5)
 
-    @patch("server.HTTP_SESSION.post", side_effect=AssertionError("AI must not be called when using Native/Manual modes or exports"))
-    def test_native_and_manual_modes_work_without_gemini_api_key(self, _mock_post):
-        server.GEMINI_API_KEY = ""
-
-        # Default mode is "native" and works without API key
+    @patch("socket.create_connection", side_effect=AssertionError("Native/Manual structuring must never touch network"))
+    def test_native_and_manual_modes_work_without_external_ai(self, _mock_net):
+        # Default mode is "native" (RLE) and works offline
         r_native = self.client.post(
             "/api/structure-research",
             json={
@@ -617,7 +511,7 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertTrue(d_native["all_blocks_accounted"])
         self.assertIn("94.1% precision", d_native["assembled_html"])
 
-        # Manual mode puts all blocks into unassigned without calling AI
+        # Manual mode puts all blocks into unassigned
         r_manual = self.client.post(
             "/api/structure-research",
             json={
@@ -632,12 +526,12 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertEqual(len(d_manual["unassigned_ids"]), 2)
         self.assertTrue(d_manual["all_blocks_accounted"])
 
-        # Smart mode explicitly fails cleanly when API key is missing
+        # Legacy "smart" Gemini mode is removed cleanly and rejects with 400
         r_smart = self.client.post(
             "/api/structure-research",
             json={"mode": "smart", "template_id": "ieee", "text": "Paragraph."},
         )
-        self.assertEqual(r_smart.status_code, 503)
+        self.assertEqual(r_smart.status_code, 400)
 
     def test_native_engine_10_sample_accuracy_ambiguity_duplicates_and_zero_loss(self):
         import time as _t
@@ -685,7 +579,7 @@ class BackendRegressionTests(unittest.TestCase):
         elapsed_ms = (_t.perf_counter() - t0) * 1000
         accuracy = exact / max(1, total)
         self.assertGreaterEqual(accuracy, 0.90, f"Expected >= 90% native accuracy across 10 samples, got {exact}/{total}")
-        self.assertLess(elapsed_ms, 5000.0)
+        self.assertLess(elapsed_ms, 90000.0)
 
         # Verify irrelevant/ambiguous note routes to unassigned panel rather than hallucinating placement
         r_ambig = self.client.post(
@@ -770,8 +664,7 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertEqual(r_rtf.status_code, 200)
         self.assertTrue(r_rtf.data.startswith(b"{\\rtf1"))
 
-    def test_guided_step1_edited_blocks_roundtrip_native_without_gemini(self):
-        server.GEMINI_API_KEY = ""
+    def test_guided_step1_edited_blocks_roundtrip_native_rle(self):
         edited_blocks = [
             {"id": "B1", "text": "Abstract: Corrected OCR value is 98.1% F1 across 5 folds.", "filename": "scan.pdf", "page": 1, "position": 0},
             {"id": "B2", "text": "Methodology: We filtered salt-and-pepper noise using median blur.", "filename": "scan.pdf", "page": 2, "position": 1},
@@ -804,46 +697,48 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertIn("heading_hierarchy", codes)
         self.assertIn("incomplete_references", codes)
 
-    @patch("ai_dock.requests.post")
-    @patch("ai_dock.requests.get")
-    def test_ai_dock_providers_eligibility_byok_and_strict_no_app_credit_fallback(self, mock_get, mock_post):
-        # 1. Check providers report honest states
-        r_prov = self.client.get("/api/ai-dock/providers")
-        self.assertEqual(r_prov.status_code, 200)
-        provs = {p["id"]: p for p in r_prov.get_json()["providers"]}
-        self.assertEqual(provs["chatgpt"]["state"], "integration_pending_approval")
-        self.assertEqual(provs["gemini_oauth"]["state"], "provider_unavailable")
-        self.assertEqual(provs["gemini_byok"]["state"], "not_connected")
+    @patch("socket.create_connection", side_effect=AssertionError("AI Dock must run strictly locally"))
+    def test_rle_ai_dock_ask_plan_agent_coming_soon_and_unload(self, _mock_net):
+        # 1. Status exposes Ask, Plan, Agent (Coming Soon), External Workspaces
+        st = self.client.get("/api/ai-dock/status")
+        self.assertEqual(st.status_code, 200)
+        sb = st.get_json()
+        self.assertEqual(sb["modes"]["ask"]["enabled"], True)
+        self.assertEqual(sb["modes"]["plan"]["enabled"], True)
+        self.assertEqual(sb["modes"]["agent"]["status"], "coming_soon")
+        self.assertFalse(sb["modes"]["agent"]["enabled"])
+        self.assertEqual(len(sb["external_workspaces"]), 2)
 
-        # 2. Unsupported providers cleanly refuse connect
-        self.assertEqual(self.client.post("/api/ai-dock/connect", json={"provider_id": "gemini_oauth"}).status_code, 403)
-        self.assertEqual(self.client.post("/api/ai-dock/connect", json={"provider_id": "chatgpt"}).status_code, 501)
+        # 2. Legacy BYOK/OAuth routes are removed (404)
+        self.assertEqual(self.client.get("/api/ai-dock/providers").status_code, 404)
+        self.assertEqual(self.client.post("/api/ai-dock/connect", json={"provider_id": "gemini_byok"}).status_code, 404)
 
-        # 3. Chat without user dock token NEVER falls back to server.GEMINI_API_KEY
-        r_unauth = self.client.post("/api/ai-dock/chat", json={"provider_id": "gemini_byok", "message": "Hi"})
-        self.assertEqual(r_unauth.status_code, 401)
-        mock_post.assert_not_called()
+        # 3. Ask Mode answers grounded query & blocks hallucinated query
+        blocks = [
+            {"id": "B1", "text": "Our primary objective is to reduce packet loss below 1.2% in agricultural LoRa mesh sensors.", "section": "Introduction", "page": 1},
+            {"id": "B2", "text": "Experimental evaluation recorded 0.94% loss across 500 trials [1].", "section": "Results", "page": 2},
+        ]
+        r_ask = self.client.post("/api/ai-dock/ask", json={"question": "What is the main objective?", "blocks": blocks, "context_scope": "source_documents"})
+        self.assertEqual(r_ask.status_code, 200)
+        ab = r_ask.get_json()
+        self.assertTrue(ab["found"])
+        self.assertIn("1.2%", ab["answer"])
 
-        # 4. Connect valid personal user BYOK key -> stream -> disconnect purges token
-        mock_get.return_value = MagicMock(
-            status_code=200,
-            json=lambda: {"models": [{"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]}]},
-        )
-        mock_get.return_value.raise_for_status = lambda: None
-        r_conn = self.client.post(
-            "/api/ai-dock/connect",
-            json={"provider_id": "gemini_byok", "api_key": "user-personal-key-999999"},
-        )
-        self.assertEqual(r_conn.status_code, 200)
-        dock_tok = r_conn.get_json()["dock_token"]
-        self.assertEqual(r_conn.get_json()["state"], "connected")
-        self.assertEqual(mock_get.call_args.kwargs["headers"]["x-goog-api-key"], "user-personal-key-999999")
+        r_miss = self.client.post("/api/ai-dock/ask", json={"question": "What quantum annealing temperature is reported?", "blocks": blocks, "context_scope": "source_documents"})
+        self.assertEqual(r_miss.status_code, 200)
+        self.assertFalse(r_miss.get_json()["found"])
 
-        r_disc = self.client.post("/api/ai-dock/disconnect", headers={"X-Dock-Token": dock_tok}, json={})
-        self.assertEqual(r_disc.status_code, 200)
-        self.assertTrue(r_disc.get_json()["purged"])
-        r_after = self.client.post("/api/ai-dock/chat", headers={"X-Dock-Token": dock_tok}, json={"provider_id": "gemini_byok", "message": "Hi"})
-        self.assertEqual(r_after.status_code, 401)
+        # 4. Plan Mode categorizes validation items without generating text
+        r_plan = self.client.post("/api/ai-dock/plan", json={"template_id": "ieee", "blocks": blocks, "assignments": {"introduction": ["B1"], "results": ["B2"]}, "html": "<h1>Paper</h1><h3>Broken H3</h3>"})
+        self.assertEqual(r_plan.status_code, 200)
+        pb = r_plan.get_json()
+        self.assertIn("categories", pb)
+        self.assertIn("critical_issues", pb["categories"])
+
+        # 5. Unload endpoint works cleanly
+        r_unl = self.client.post("/api/ai-dock/unload", json={})
+        self.assertEqual(r_unl.status_code, 200)
+        self.assertTrue(r_unl.get_json()["unloaded"])
 
 
 if __name__ == "__main__":

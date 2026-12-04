@@ -1,43 +1,493 @@
 /**
- * ai-dock.js — Modular Optional Integrated AI Dock Controller
+ * ai-dock.js — Independent RLE AI Dock Controller
  *
- * Completely independent from the Native Research Structuring Engine.
- * Supports ChatGPT and Gemini modular provider adapters with strict consent,
- * honest availability states, zero implicit app credits, and explicit approval
- * before inserting or replacing any editor text.
+ * Modes:
+ *   - Ask  : Document-grounded Q&A via RLE Hybrid Retrieval (+ optional Qwen phrasing)
+ *   - Plan : Categorized validation checklist (Navigate, Mark reviewed, Dismiss)
+ *   - Agent: Coming Soon preview (explicitly non-interactive composer)
+ * Footer:
+ *   - External AI Workspace (official ChatGPT / Gemini web Split View links)
  */
 
 const AI_DOCK = (() => {
-  let providers = [];
-  let selectedProviderId = 'gemini_byok';
-  let dockTokens = {}; // ephemeral per-session token keyed by provider_id (memory-only)
-  let attachedScope = 'none';
-  let attachedText = '';
+  let currentMode = 'ask'; // 'ask' | 'plan' | 'agent'
+  let contextScope = 'current_document';
+  let attachedSelection = '';
+  let isStreaming = false;
   let activeAbortController = null;
-  let lastResponseText = '';
+  let planItemsState = {}; // id -> { reviewed: bool, dismissed: bool }
+  let lastPlanData = null;
 
-  function _escape(s) {
-    return typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || '');
+  function _escape(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
-  function currentProvider() {
-    return providers.find(p => p.id === selectedProviderId) || null;
-  }
-
-  async function init() {
-    await refreshProviders();
-    bindDockEvents();
-    updateContextBadge();
-  }
-
-  function bindDockEvents() {
-    const sel = document.getElementById('aiDockProviderSelect');
-    if (sel) {
-      sel.addEventListener('change', () => {
-        selectedProviderId = sel.value;
-        renderProviderUI();
-      });
+  function _captureLiveSelection() {
+    const sel = window.getSelection?.();
+    if (sel && !sel.isCollapsed && (sel.toString() || '').trim()) {
+      return sel.toString().trim();
     }
+    return (window.EDITOR?.getSelectedText?.() || window.EDITOR?.getSavedSelectionText?.() || '').trim();
+  }
+
+  function _extractCurrentParagraph() {
+    const edPara = (window.EDITOR?.getCurrentParagraphText?.() || '').trim();
+    if (edPara) return edPara;
+    const sel = window.getSelection?.();
+    const node = sel?.anchorNode;
+    if (!node) return '';
+    const el = (node.nodeType === 3 ? node.parentElement : node)?.closest?.('p, li, div, h1, h2, h3');
+    return (el?.textContent || '').trim();
+  }
+
+  function _extractCurrentSection() {
+    const edSec = (window.EDITOR?.getCurrentSectionText?.() || '').trim();
+    if (edSec) return edSec;
+    const sel = window.getSelection?.();
+    const node = sel?.anchorNode;
+    const editor = document.getElementById('editorContent');
+    if (!node || !editor) return '';
+    let cur = (node.nodeType === 3 ? node.parentElement : node);
+    while (cur && cur !== editor && !cur.classList?.contains('tpl-section-heading')) {
+      cur = cur.previousElementSibling || cur.parentElement;
+    }
+    if (!cur || cur === editor) return _extractCurrentParagraph();
+    const texts = [cur.textContent || ''];
+    let sib = cur.nextElementSibling;
+    while (sib && !sib.classList?.contains('tpl-section-heading')) {
+      texts.push(sib.textContent || '');
+      sib = sib.nextElementSibling;
+    }
+    return texts.join('\n\n').trim();
+  }
+
+  function _resolveScopeContext(scope) {
+    const liveSel = _captureLiveSelection();
+    if (liveSel) attachedSelection = liveSel;
+    if (scope === 'selected_text') {
+      return { text: attachedSelection, label: attachedSelection ? `Selected Text (${attachedSelection.length} chars)` : 'No active selection — select text in the editor' };
+    }
+    if (scope === 'current_paragraph') {
+      const p = _extractCurrentParagraph() || attachedSelection;
+      return { text: p, label: p ? `Current Paragraph (${p.length} chars)` : 'Place cursor inside a paragraph' };
+    }
+    if (scope === 'current_section') {
+      const s = _extractCurrentSection() || attachedSelection;
+      return { text: s, label: s ? `Current Section (${s.length} chars)` : 'Place cursor inside a section' };
+    }
+    if (scope === 'source_documents') {
+      const st = window.APP?.getWorkspaceState?.() || {};
+      const n = (st.blocks || []).length;
+      return { text: '', label: n ? `Uploaded Sources (${n} extracted blocks via RLE)` : 'No uploaded source blocks yet' };
+    }
+    return { text: '', label: 'Grounded in Current Document via RLE' };
+  }
+
+  function setMode(mode) {
+    if (!['ask', 'plan', 'agent'].includes(mode)) return;
+    currentMode = mode;
+
+    document.querySelectorAll('.ai-dock-mode-btn').forEach(btn => {
+      const active = btn.dataset.dockMode === mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    const panes = {
+      ask: document.getElementById('aiAskPane'),
+      plan: document.getElementById('aiPlanPane'),
+      agent: document.getElementById('aiAgentPane'),
+    };
+    Object.entries(panes).forEach(([k, el]) => {
+      if (!el) return;
+      el.classList.toggle('hidden', k !== mode);
+      el.classList.toggle('active', k === mode);
+    });
+
+    if (mode === 'plan' && !lastPlanData) {
+      generatePlan();
+    }
+  }
+
+  function onScopeChange(scope) {
+    contextScope = scope || 'current_document';
+    const info = _resolveScopeContext(contextScope);
+    const notice = document.getElementById('aiDockContextNotice');
+    if (notice) notice.innerHTML = `<span>${_escape(info.label)}</span>`;
+  }
+
+  function askWithSelection(selText) {
+    if (!selText) return;
+    attachedSelection = selText;
+    contextScope = 'selected_text';
+    const selEl = document.getElementById('aiDockContextScope');
+    if (selEl) selEl.value = 'selected_text';
+    onScopeChange('selected_text');
+    document.getElementById('aiDockPromptInput')?.focus();
+  }
+
+  function askPreset(promptText) {
+    setMode('ask');
+    const input = document.getElementById('aiDockPromptInput');
+    if (input) input.value = promptText;
+    sendPrompt();
+  }
+
+  function newConversation() {
+    const msgs = document.getElementById('aiDockMessages');
+    if (!msgs) return;
+    msgs.innerHTML = `
+      <div class="ai-dock-msg ai-dock-msg-system">
+        <strong>Ask Mode (Document Q&amp;A):</strong> Answers are grounded strictly in your open document and uploaded sources using local RLE retrieval—never external AI APIs.
+      </div>
+    `;
+  }
+
+  function stopGeneration() {
+    if (activeAbortController) activeAbortController.abort();
+    fetch('/api/ai-dock/ask/cancel', { method: 'POST' }).catch(() => {});
+    _setStreamingState(false);
+  }
+
+  function _setStreamingState(active) {
+    isStreaming = active;
+    const stopBtn = document.getElementById('aiDockStopBtn');
+    const sendBtn = document.getElementById('aiDockSendBtn');
+    if (stopBtn) stopBtn.classList.toggle('hidden', !active);
+    if (sendBtn) sendBtn.disabled = active;
+  }
+
+  function _renderAssistantResult(container, data) {
+    const answerText = data.answer || 'No grounded answer found.';
+    const modeLabel = data.used_qwen ? 'RLE Hybrid + Qwen 0.5B' : 'RLE Native Retrieval';
+    const citations = Array.isArray(data.citations) ? data.citations : [];
+
+    const bodyDiv = document.createElement('div');
+    bodyDiv.className = 'ai-dock-msg-body';
+    bodyDiv.innerHTML = _escape(answerText).replace(/\n/g, '<br>');
+    container.appendChild(bodyDiv);
+
+    if (citations.length) {
+      const citeBar = document.createElement('div');
+      citeBar.className = 'ai-dock-citations';
+      citations.forEach((c) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'ai-dock-cite-chip';
+        const label = [c.section, c.source && c.source !== 'Editor Document' ? c.source : '', c.page > 1 ? `p.${c.page}` : '']
+          .filter(Boolean).join(' · ') || c.id || 'Source';
+        chip.textContent = label;
+        chip.title = c.snippet || 'Jump to source location in document';
+        chip.onclick = () => {
+          const jumped = window.APP?.navigateToCitation?.(c.section || c.id, c.snippet || '');
+          if (!jumped) showToast?.(`Located reference: ${label}`, 'info');
+        };
+        citeBar.appendChild(chip);
+      });
+      container.appendChild(citeBar);
+    }
+
+    const metaNote = document.createElement('div');
+    metaNote.style.cssText = 'font-size:10.5px;color:var(--col-text-light);margin-top:6px;';
+    metaNote.textContent = `Source: ${modeLabel}`;
+    container.appendChild(metaNote);
+
+    const bar = document.createElement('div');
+    bar.className = 'ai-dock-approval-bar';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn btn-ghost btn-xs';
+    copyBtn.textContent = 'Copy';
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(answerText);
+        showToast?.('Answer copied to clipboard', 'success');
+      } catch {
+        showToast?.('Copy unavailable in this browser context', 'info');
+      }
+    };
+
+    const insertBtn = document.createElement('button');
+    insertBtn.type = 'button';
+    insertBtn.className = 'btn btn-secondary btn-xs';
+    insertBtn.textContent = 'Insert at Cursor';
+    insertBtn.onclick = () => _requestConfirmationInsert(bar, answerText, 'cursor');
+
+    const appendBtn = document.createElement('button');
+    appendBtn.type = 'button';
+    appendBtn.className = 'btn btn-ghost btn-xs';
+    appendBtn.textContent = 'Append';
+    appendBtn.onclick = () => _requestConfirmationInsert(bar, answerText, 'append');
+
+    bar.appendChild(copyBtn);
+    bar.appendChild(insertBtn);
+    bar.appendChild(appendBtn);
+    container.appendChild(bar);
+  }
+
+  function _requestConfirmationInsert(bar, textToApply, targetMode) {
+    const existingConfirm = bar.querySelector('.ai-dock-confirm-inline');
+    if (existingConfirm) existingConfirm.remove();
+
+    const confirmWrap = document.createElement('div');
+    confirmWrap.className = 'ai-dock-confirm-inline';
+    confirmWrap.style.cssText = 'display:flex;align-items:center;gap:6px;width:100%;margin-top:5px;padding:6px 8px;background:var(--col-gold-soft);border:1px solid var(--col-gold-border);border-radius:6px;font-size:11px;';
+
+    const msg = document.createElement('span');
+    msg.textContent = targetMode === 'cursor' ? 'Confirm insert at cursor?' : 'Confirm append to document end?';
+
+    const yesBtn = document.createElement('button');
+    yesBtn.type = 'button';
+    yesBtn.className = 'btn btn-primary btn-xs';
+    yesBtn.textContent = 'Confirm';
+    yesBtn.onclick = () => {
+      const editorEl = document.getElementById('editorContent');
+      if (!editorEl) return;
+      if (window.EDITOR?.insertAiResult) {
+        EDITOR.insertAiResult(textToApply, targetMode === 'cursor' ? 'replace-selection' : 'append');
+      } else {
+        const p = document.createElement('p');
+        p.textContent = textToApply;
+        editorEl.appendChild(p);
+        EDITOR?.updateWordCount?.();
+      }
+      confirmWrap.remove();
+      showToast?.('Inserted into document (Ctrl+Z to undo)', 'success');
+    };
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn btn-ghost btn-xs';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.onclick = () => confirmWrap.remove();
+
+    confirmWrap.appendChild(msg);
+    confirmWrap.appendChild(yesBtn);
+    confirmWrap.appendChild(cancelBtn);
+    bar.appendChild(confirmWrap);
+  }
+
+  async function sendPrompt() {
+    if (isStreaming) return;
+    const input = document.getElementById('aiDockPromptInput');
+    const msgs = document.getElementById('aiDockMessages');
+    const question = (input?.value || '').trim();
+    if (!question || !msgs) return;
+
+    const scopeInfo = _resolveScopeContext(contextScope);
+    if (['selected_text', 'current_paragraph', 'current_section'].includes(contextScope) && !scopeInfo.text) {
+      showToast?.(scopeInfo.label, 'error');
+      return;
+    }
+
+    const userMsg = document.createElement('div');
+    userMsg.className = 'ai-dock-msg ai-dock-msg-user';
+    userMsg.textContent = question;
+    msgs.appendChild(userMsg);
+    input.value = '';
+
+    const assistantMsg = document.createElement('div');
+    assistantMsg.className = 'ai-dock-msg ai-dock-msg-assistant';
+    assistantMsg.innerHTML = '<span style="color:var(--col-text-light);">Retrieving grounded passages via RLE…</span>';
+    msgs.appendChild(assistantMsg);
+    msgs.scrollTop = msgs.scrollHeight;
+
+    _setStreamingState(true);
+    activeAbortController = new AbortController();
+
+    try {
+      const st = window.APP?.getWorkspaceState?.() || {};
+      const resp = await fetch('/api/ai-dock/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: activeAbortController.signal,
+        body: JSON.stringify({
+          question,
+          context_scope: contextScope,
+          attached_context: scopeInfo.text,
+          template_id: st.templateId || 'general',
+          blocks: st.blocks || [],
+          assignments: st.assignments || {},
+          unassigned_ids: st.unassignedIds || [],
+          html: st.html || '',
+          use_qwen: true,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      assistantMsg.innerHTML = '';
+      _renderAssistantResult(assistantMsg, data);
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        assistantMsg.textContent = 'Generation cancelled by user.';
+      } else {
+        assistantMsg.textContent = `RLE Ask error: ${err.message}`;
+      }
+    } finally {
+      _setStreamingState(false);
+      activeAbortController = null;
+      msgs.scrollTop = msgs.scrollHeight;
+    }
+  }
+
+  async function generatePlan() {
+    const btn = document.getElementById('aiPlanGenerateBtn');
+    const listEl = document.getElementById('aiPlanList');
+    const statsEl = document.getElementById('aiPlanStats');
+    if (!listEl) return;
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Analyzing…'; }
+    try {
+      const st = window.APP?.getWorkspaceState?.() || {};
+      const resp = await fetch('/api/ai-dock/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          template_id: st.templateId || 'general',
+          blocks: st.blocks || [],
+          assignments: st.assignments || {},
+          unassigned_ids: st.unassignedIds || [],
+          html: st.html || '',
+          use_qwen: false,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      lastPlanData = data;
+      if (btn) btn.textContent = 'Regenerate Plan';
+      renderPlan(data, statsEl, listEl);
+    } catch (err) {
+      if (btn) btn.textContent = 'Generate Plan';
+      listEl.innerHTML = `<div class="ai-dock-msg ai-dock-msg-system">Unable to generate plan: ${_escape(err.message)}</div>`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderPlan(data, statsEl, listEl) {
+    const cats = data.categories || {};
+    const groupDefs = [
+      ['critical_issues', 'Critical Issues'],
+      ['recommended_improvements', 'Recommended Improvements'],
+      ['formatting_improvements', 'Formatting Improvements'],
+      ['additional_suggestions', 'Additional Suggestions'],
+    ];
+    let totalActive = 0;
+    groupDefs.forEach(([key]) => {
+      (cats[key] || []).forEach(item => {
+        if (!planItemsState[item.id]?.dismissed) totalActive += 1;
+      });
+    });
+
+    if (statsEl) {
+      statsEl.textContent = `${data.template_name || 'Document'} · ${totalActive} active item(s) · ${data.valid ? 'Ready' : 'Action Recommended'}`;
+    }
+
+    listEl.innerHTML = '';
+    if (totalActive === 0) {
+      listEl.innerHTML = `
+        <div class="ai-dock-msg ai-dock-msg-system" style="border-color:rgba(16,185,129,0.35);background:rgba(16,185,129,0.08);color:#065F46;">
+          <strong>No blocking validation issues detected.</strong> Required template sections, hierarchy, and citations passed checks.
+        </div>
+      `;
+      return;
+    }
+
+    groupDefs.forEach(([key, label]) => {
+      const items = (cats[key] || []).filter(i => !planItemsState[i.id]?.dismissed);
+      if (!items.length) return;
+      const gTitle = document.createElement('div');
+      gTitle.className = 'ai-plan-group-title';
+      gTitle.textContent = `${label} (${items.length})`;
+      listEl.appendChild(gTitle);
+
+      items.forEach(item => {
+        const isReviewed = Boolean(planItemsState[item.id]?.reviewed);
+        const card = document.createElement('div');
+        card.className = `ai-plan-card severity-${_escape(item.severity || 'info')}${isReviewed ? ' reviewed' : ''}`;
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:6px;">
+            <strong>${_escape(item.title)}</strong>
+            <span style="font-size:10px;color:var(--col-text-light);">${_escape(item.location || 'Document')}</span>
+          </div>
+          <div style="color:var(--col-text-2);margin-top:3px;">${_escape(item.description)}</div>
+          ${item.resolution ? `<div style="margin-top:4px;font-size:11px;color:var(--col-primary);"><strong>Fix:</strong> ${_escape(item.resolution)}</div>` : ''}
+        `;
+        const actBar = document.createElement('div');
+        actBar.className = 'ai-plan-actions';
+
+        const navBtn = document.createElement('button');
+        navBtn.type = 'button';
+        navBtn.className = 'btn btn-secondary btn-xs';
+        navBtn.textContent = 'Navigate';
+        navBtn.onclick = () => {
+          const ok = window.APP?.navigateToCitation?.(item.location, '');
+          if (!ok) showToast?.(`Review section: ${item.location || 'Document'}`, 'info');
+        };
+
+        const revBtn = document.createElement('button');
+        revBtn.type = 'button';
+        revBtn.className = 'btn btn-ghost btn-xs';
+        revBtn.textContent = isReviewed ? 'Reviewed ✓' : 'Mark reviewed';
+        revBtn.onclick = () => {
+          planItemsState[item.id] = { ...(planItemsState[item.id] || {}), reviewed: !isReviewed };
+          renderPlan(lastPlanData, statsEl, listEl);
+        };
+
+        const disBtn = document.createElement('button');
+        disBtn.type = 'button';
+        disBtn.className = 'btn btn-ghost btn-xs';
+        disBtn.textContent = 'Dismiss';
+        disBtn.onclick = () => {
+          planItemsState[item.id] = { ...(planItemsState[item.id] || {}), dismissed: true };
+          renderPlan(lastPlanData, statsEl, listEl);
+        };
+
+        actBar.appendChild(navBtn);
+        actBar.appendChild(revBtn);
+        actBar.appendChild(disBtn);
+        card.appendChild(actBar);
+        listEl.appendChild(card);
+      });
+    });
+  }
+
+  async function copyDocExcerpt() {
+    const sel = _captureLiveSelection() || (window.EDITOR?.getText?.() || '').trim();
+    if (!sel) {
+      showToast?.('Nothing in the document yet to copy.', 'info');
+      return;
+    }
+    const excerpt = sel.slice(0, 6000);
+    try {
+      await navigator.clipboard.writeText(excerpt);
+      showToast?.(`Copied ${excerpt.length} chars to clipboard for external AI Split View.`, 'success');
+    } catch {
+      showToast?.('Clipboard unavailable in this browser context.', 'info');
+    }
+  }
+
+  async function unloadModels() {
+    try {
+      const res = await fetch('/api/ai-dock/unload', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok) {
+        showToast?.('Unloaded MiniLM/Qwen models from memory.', 'success');
+        window.APP?.checkHealth?.();
+      } else {
+        showToast?.(data.error || 'Unload failed', 'error');
+      }
+    } catch {
+      showToast?.('Could not reach backend to unload models.', 'error');
+    }
+  }
+
+  function init() {
     const input = document.getElementById('aiDockPromptInput');
     if (input) {
       input.addEventListener('keydown', (e) => {
@@ -47,395 +497,22 @@ const AI_DOCK = (() => {
         }
       });
     }
-  }
-
-  async function refreshProviders() {
-    try {
-      const headers = {};
-      const tok = dockTokens[selectedProviderId];
-      if (tok) headers['X-Dock-Token'] = tok;
-      const res = await fetch(`/api/ai-dock/providers?provider_id=${encodeURIComponent(selectedProviderId)}`, { headers });
-      const data = await res.json();
-      providers = data.providers || [];
-      if (!providers.some(p => p.id === selectedProviderId) && providers.length) {
-        selectedProviderId = providers[0].id;
-      }
-      renderProviderUI();
-    } catch {
-      const box = document.getElementById('aiDockStateBanner');
-      if (box) {
-        box.textContent = 'Connection error checking AI providers. Native structuring remains 100% available.';
-      }
-    }
-  }
-
-  function renderProviderUI() {
-    const provSel = document.getElementById('aiDockProviderSelect');
-    if (provSel && providers.length) {
-      provSel.innerHTML = providers.map(p => (
-        `<option value="${_escape(p.id)}" ${p.id === selectedProviderId ? 'selected' : ''}>${_escape(p.name)}</option>`
-      )).join('');
-    }
-
-    const p = currentProvider();
-    const stateBadge = document.getElementById('aiDockStateBadge');
-    const stateBanner = document.getElementById('aiDockStateBanner');
-    const keyRow = document.getElementById('aiDockKeyConnectRow');
-    const disconnectBtn = document.getElementById('aiDockDisconnectBtn');
-    const modelWrap = document.getElementById('aiDockModelWrap');
-    const modelSel = document.getElementById('aiDockModelSelect');
-    const sendBtn = document.getElementById('aiDockSendBtn');
-    const promptInput = document.getElementById('aiDockPromptInput');
-
-    if (!p) return;
-
-    const isConnected = p.state === 'connected';
-    const isByokReady = p.id === 'gemini_byok' && !isConnected;
-
-    if (stateBadge) {
-      stateBadge.textContent = p.state_label || p.state;
-      stateBadge.className = `ai-dock-badge state-${_escape(p.state)}`;
-    }
-    if (stateBanner) {
-      const docsHtml = p.docs_url
-        ? ` <a href="${_escape(p.docs_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--col-primary);font-weight:600;">Official Docs ↗</a>`
-        : '';
-      stateBanner.innerHTML = `${_escape(p.policy_note || '')}${docsHtml}`;
-    }
-
-    if (keyRow) keyRow.classList.toggle('hidden', !isByokReady);
-    if (disconnectBtn) disconnectBtn.classList.toggle('hidden', !isConnected);
-    if (modelWrap) modelWrap.classList.toggle('hidden', !isConnected);
-
-    if (modelSel && isConnected) {
-      const models = p.models || [];
-      modelSel.innerHTML = models.map(m => `<option value="${_escape(m)}">${_escape(m)}</option>`).join('');
-    }
-
-    if (sendBtn) sendBtn.disabled = !isConnected;
-    if (promptInput) {
-      promptInput.disabled = !isConnected;
-      promptInput.placeholder = isConnected
-        ? 'Ask about structure, clarity, or explicitly attached text…'
-        : (p.eligible ? 'Connect your account / key above to enable chat…' : 'Provider unavailable (see official policy above)…');
-    }
-  }
-
-  async function connectAccount() {
-    const p = currentProvider();
-    if (!p) return;
-    if (p.id !== 'gemini_byok') {
-      showToast(p.policy_note || 'This provider is not currently available.', 'warning');
-      return;
-    }
-
-    const input = document.getElementById('aiDockApiKeyInput');
-    const apiKey = input?.value?.trim() || '';
-    if (!apiKey) {
-      showToast('Enter your Google AI Studio API key first.', 'error');
-      return;
-    }
-
-    const stateBadge = document.getElementById('aiDockStateBadge');
-    if (stateBadge) {
-      stateBadge.textContent = 'Connecting…';
-      stateBadge.className = 'ai-dock-badge state-connecting';
-    }
-
-    try {
-      const res = await fetch('/api/ai-dock/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider_id: 'gemini_byok', api_key: apiKey }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || 'Connection failed', 'error');
-        await refreshProviders();
-        return;
-      }
-      dockTokens.gemini_byok = data.dock_token;
-      if (input) input.value = ''; // purge visible input immediately
-      showToast(`Connected cleanly (${data.account_label}). Ephemeral memory only.`, 'success');
-      await refreshProviders();
-    } catch (err) {
-      showToast('Connection failed: ' + err.message, 'error');
-      await refreshProviders();
-    }
-  }
-
-  async function disconnectAccount() {
-    const tok = dockTokens[selectedProviderId] || '';
-    try {
-      await fetch('/api/ai-dock/disconnect', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(tok ? { 'X-Dock-Token': tok } : {}),
-        },
-        body: JSON.stringify({ dock_token: tok }),
-      });
-    } catch { /* best-effort cleanup */ }
-    delete dockTokens[selectedProviderId];
-    lastResponseText = '';
-    showToast('Account disconnected and credential cleared.', 'info');
-    await refreshProviders();
-  }
-
-  function attachContext(scope) {
-    if (!window.EDITOR) return;
-    let snippet = '';
-    if (scope === 'selection') {
-      snippet = (EDITOR.getSavedSelectionText ? EDITOR.getSavedSelectionText() : EDITOR.getSelectedText()) || '';
-      if (!snippet.trim()) {
-        showToast('Highlight text inside the document first.', 'info');
-        return;
-      }
-    } else if (scope === 'paragraph') {
-      snippet = EDITOR.getCurrentParagraphText ? EDITOR.getCurrentParagraphText() : EDITOR.getSelectedText();
-      if (!snippet.trim()) {
-        showToast('Place your cursor inside a paragraph first.', 'info');
-        return;
-      }
-    } else if (scope === 'section') {
-      snippet = EDITOR.getCurrentSectionText ? EDITOR.getCurrentSectionText() : EDITOR.getText();
-      if (!snippet.trim()) {
-        showToast('No section content found around cursor.', 'info');
-        return;
-      }
-    } else if (scope === 'document') {
-      snippet = EDITOR.getText() || '';
-      if (!snippet.trim()) {
-        showToast('Document is empty.', 'info');
-        return;
-      }
-    } else {
-      attachedScope = 'none';
-      attachedText = '';
-      updateContextBadge();
-      return;
-    }
-
-    attachedScope = scope;
-    attachedText = snippet;
-    updateContextBadge();
-  }
-
-  function clearAttachedContext() {
-    attachedScope = 'none';
-    attachedText = '';
-    updateContextBadge();
-  }
-
-  function updateContextBadge() {
-    const el = document.getElementById('aiDockContextNotice');
-    if (!el) return;
-    if (attachedScope === 'none' || !attachedText) {
-      el.innerHTML = '<span>No document text attached (prompt only).</span>';
-      return;
-    }
-    const labels = {
-      selection: 'Selected Text',
-      paragraph: 'Current Paragraph',
-      section: 'Current Section',
-      document: 'Entire Document',
-    };
-    const pName = currentProvider()?.name || 'External Provider';
-    el.innerHTML = `
-      <span>Will transmit <strong>${_escape(labels[attachedScope] || attachedScope)}</strong> (${attachedText.length.toLocaleString()} chars) to ${_escape(pName)}</span>
-      <button type="button" class="btn btn-ghost btn-xs" onclick="AI_DOCK.clearAttachedContext()">✕ Detach</button>
-    `;
-  }
-
-  function newConversation() {
-    const list = document.getElementById('aiDockMessages');
-    if (list) {
-      list.innerHTML = `
-        <div class="ai-dock-msg ai-dock-msg-system">
-          Started a new conversation. Output stays isolated here until you approve inserting or replacing document text.
-        </div>`;
-    }
-    lastResponseText = '';
-  }
-
-  function stopGeneration() {
-    if (activeAbortController) {
-      activeAbortController.abort();
-      activeAbortController = null;
-      const stopBtn = document.getElementById('aiDockStopBtn');
-      const sendBtn = document.getElementById('aiDockSendBtn');
-      if (stopBtn) stopBtn.classList.add('hidden');
-      if (sendBtn) sendBtn.disabled = false;
-    }
-  }
-
-  async function sendPrompt() {
-    const p = currentProvider();
-    if (!p || p.state !== 'connected') {
-      showToast('Connect an eligible provider account first.', 'error');
-      return;
-    }
-    const input = document.getElementById('aiDockPromptInput');
-    const prompt = input?.value?.trim() || '';
-    if (!prompt) return;
-
-    const list = document.getElementById('aiDockMessages');
-    if (!list) return;
-
-    // Preserve current cursor/selection before UI steals focus
-    if (window.EDITOR && EDITOR.preserveSelection) EDITOR.preserveSelection();
-
-    const userMsg = document.createElement('div');
-    userMsg.className = 'ai-dock-msg ai-dock-msg-user';
-    userMsg.textContent = prompt;
-    list.appendChild(userMsg);
-
-    if (input) input.value = '';
-
-    const assistantWrap = document.createElement('div');
-    assistantWrap.className = 'ai-dock-msg ai-dock-msg-assistant';
-    const textDiv = document.createElement('div');
-    textDiv.className = 'ai-dock-msg-body streaming';
-    textDiv.textContent = '';
-    assistantWrap.appendChild(textDiv);
-    list.appendChild(assistantWrap);
-    assistantWrap.scrollIntoView({ behavior: 'smooth', block: 'end' });
-
-    const stopBtn = document.getElementById('aiDockStopBtn');
-    const sendBtn = document.getElementById('aiDockSendBtn');
-    if (stopBtn) stopBtn.classList.remove('hidden');
-    if (sendBtn) sendBtn.disabled = true;
-
-    activeAbortController = new AbortController();
-    let full = '';
-    const model = document.getElementById('aiDockModelSelect')?.value || '';
-
-    try {
-      const resp = await fetch('/api/ai-dock/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Dock-Token': dockTokens[p.id] || '',
-        },
-        body: JSON.stringify({
-          provider_id: p.id,
-          model,
-          message: prompt,
-          context_scope: attachedScope,
-          attached_context: attachedText,
-        }),
-        signal: activeAbortController.signal,
-      });
-
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
-        throw new Error(errData.error || `HTTP ${resp.status}`);
-      }
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const ln of lines) {
-          if (!ln.startsWith('data: ')) continue;
-          try {
-            const payload = JSON.parse(ln.slice(6));
-            if (payload.error) throw new Error(payload.error);
-            if (payload.token) {
-              full += payload.token;
-              textDiv.textContent = full;
-              assistantWrap.scrollIntoView({ behavior: 'smooth', block: 'end' });
-            }
-          } catch (e) {
-            if (e.message && !e.message.includes('JSON')) throw e;
-          }
-        }
-      }
-      textDiv.classList.remove('streaming');
-      lastResponseText = full;
-      appendApprovalBar(assistantWrap, full);
-    } catch (err) {
-      textDiv.classList.remove('streaming');
-      if (err.name === 'AbortError') {
-        lastResponseText = full;
-        if (full) appendApprovalBar(assistantWrap, full);
-      } else {
-        textDiv.style.color = 'var(--col-danger)';
-        textDiv.textContent = `❌ ${err.message}`;
-      }
-    } finally {
-      activeAbortController = null;
-      if (stopBtn) stopBtn.classList.add('hidden');
-      if (sendBtn) sendBtn.disabled = false;
-    }
-  }
-
-  function appendApprovalBar(container, text) {
-    if (!text.trim()) return;
-    const bar = document.createElement('div');
-    bar.className = 'ai-dock-approval-bar';
-
-    const copyBtn = document.createElement('button');
-    copyBtn.className = 'btn btn-ghost btn-xs';
-    copyBtn.textContent = 'Copy';
-    copyBtn.onclick = () => {
-      navigator.clipboard?.writeText(text).then(() => showToast('Copied response', 'success')).catch(() => showToast('Copy failed', 'error'));
-    };
-
-    const insertBtn = document.createElement('button');
-    insertBtn.className = 'btn btn-ghost btn-xs';
-    insertBtn.textContent = 'Insert at Cursor';
-    insertBtn.onclick = () => {
-      if (window.EDITOR && EDITOR.insertAiResult) {
-        EDITOR.insertAiResult(text, 'insert-after');
-        showToast('Inserted approved AI text (Ctrl+Z to undo)', 'success');
-      }
-    };
-
-    const replaceBtn = document.createElement('button');
-    replaceBtn.className = 'btn btn-ghost btn-xs';
-    replaceBtn.textContent = 'Replace Selection';
-    replaceBtn.onclick = () => {
-      if (!window.EDITOR) return;
-      const sel = EDITOR.getSavedSelectionText ? EDITOR.getSavedSelectionText() : EDITOR.getSelectedText();
-      if (!sel.trim()) {
-        showToast('No active selection to replace cleanly.', 'warning');
-        return;
-      }
-      EDITOR.insertAiResult(text, 'replace-selection');
-      showToast('Replaced selected text (Ctrl+Z to undo)', 'success');
-    };
-
-    const appendBtn = document.createElement('button');
-    appendBtn.className = 'btn btn-ghost btn-xs';
-    appendBtn.textContent = 'Append';
-    appendBtn.onclick = () => {
-      if (window.EDITOR) {
-        EDITOR.insertAiResult(text, 'append-end');
-        showToast('Appended approved AI text (Ctrl+Z to undo)', 'success');
-      }
-    };
-
-    bar.append(copyBtn, insertBtn, replaceBtn, appendBtn);
-    container.appendChild(bar);
+    onScopeChange(contextScope);
   }
 
   return {
     init,
-    refreshProviders,
-    connectAccount,
-    disconnectAccount,
-    attachContext,
-    clearAttachedContext,
+    setMode,
+    onScopeChange,
+    askWithSelection,
+    askPreset,
     newConversation,
-    stopGeneration,
     sendPrompt,
+    stopGeneration,
+    generatePlan,
+    copyDocExcerpt,
+    unloadModels,
   };
 })();
 window.AI_DOCK = AI_DOCK;
-
+document.addEventListener('DOMContentLoaded', () => { AI_DOCK.init(); });

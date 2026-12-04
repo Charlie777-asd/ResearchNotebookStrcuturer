@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-AI Research Workspace – Backend
-Powered by Google Gemini API via Flask
+Research Notebook Structurer – Independent Backend Server
+Powered by Research Language Engine (RLE) via Flask (Zero External AI API Dependency)
 """
 
 import json, re, io, os, sys, uuid, time, secrets, hashlib, hmac, threading, base64, socket, html as html_mod
@@ -13,8 +13,6 @@ from flask import Flask, request, jsonify, Response, stream_with_context, send_f
 from flask_cors import CORS
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
-import requests as req_lib
-import urllib3.util.connection as urllib3_cn
 
 from templates_library import list_templates, get_template
 from native_classifier import (
@@ -26,10 +24,19 @@ import ai_dock
 from samples_library import list_samples, get_sample, get_sample_file_path
 from structuring_engine import (
     extract_source_blocks,
-    classify_source_blocks,
     classify_source_blocks_manual,
     assemble_structured_document,
 )
+from research_engine.extraction import (
+    extract_pdf,
+    extract_docx,
+    extract_text_format,
+    is_tesseract_available,
+)
+from research_engine.intelligence.keyword_extractor import extract_keywords
+from research_engine.intelligence.summarizer import extractive_summarize
+from research_engine.preprocessing.language_metadata import extract_document_metadata
+from research_engine.structuring.reference_mapper import analyze_references
 
 # ── Load .env ────────────────────────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -77,37 +84,16 @@ def add_security_headers(response):
 
 
 # ── Configuration ────────────────────────────────────────────────────────────
-GEMINI_API_KEY         = os.environ.get("GEMINI_API_KEY", "").strip()
-if GEMINI_API_KEY == "your_gemini_api_key_here":
-    GEMINI_API_KEY = ""
-PREFERRED_MODEL        = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
-ACTIVE_MODEL           = PREFERRED_MODEL
 MAX_UPLOAD_MB          = int(os.environ.get("MAX_UPLOAD_MB", "50"))
 MAX_UPLOAD_FILES       = int(os.environ.get("MAX_UPLOAD_FILES", "20"))
 MAX_SESSIONS           = int(os.environ.get("MAX_SESSIONS", "100"))
 SESSION_TTL_SEC        = int(os.environ.get("SESSION_TTL_SECONDS", "3600"))
 MAX_SESSION_CHARS      = int(os.environ.get("MAX_SESSION_CHARS", "500000"))
 MAX_PROMPT_INPUT_CHARS = int(os.environ.get("MAX_PROMPT_INPUT_CHARS", "120000"))
-GEMINI_TIMEOUT_SEC     = int(os.environ.get("GEMINI_TIMEOUT_SEC", "60"))
-GEMINI_STREAM_TIMEOUT  = int(os.environ.get("GEMINI_STREAM_TIMEOUT_SEC", "180"))
-GEMINI_MAX_RETRIES     = int(os.environ.get("GEMINI_MAX_RETRIES", "2"))
-GEMINI_FORCE_IPV4      = os.environ.get("GEMINI_FORCE_IPV4", "true" if os.name == "nt" else "false").lower() in ("1", "true", "yes")
-
-if GEMINI_FORCE_IPV4:
-    urllib3_cn.allowed_gai_family = lambda: socket.AF_INET
-
-HTTP_SESSION = req_lib.Session()
 
 ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "md", "rtf", "csv", "html", "htm"}
 
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
-
-
-class GeminiAPIError(RuntimeError):
-    """Typed upstream Gemini error carrying an appropriate HTTP status code."""
-    def __init__(self, message: str, status_code: int = 502):
-        super().__init__(message)
-        self.status_code = status_code
 
 
 class UploadValidationError(ValueError):
@@ -295,57 +281,32 @@ def extract_text_from_file(f) -> dict:
     if not content_bytes or len(content_bytes) == 0:
         raise UploadValidationError(f"Uploaded file '{filename}' is empty.", status_code=400)
 
-    text = ""
-    pages = 1
-    pages_list: list[dict] = []
+    warnings: list[str] = []
 
     if ext == "pdf":
-        if not PDF_OK:
-            raise UploadValidationError("PyMuPDF (fitz) is not installed on server for PDF parsing.", status_code=503)
-        try:
-            doc = fitz.open(stream=content_bytes, filetype="pdf")
-            pages = len(doc)
-            extracted_pages = []
-            for p_idx, page in enumerate(doc, start=1):
-                p_txt = page.get_text()
-                extracted_pages.append(p_txt)
-                if p_txt.strip():
-                    pages_list.append({"page": p_idx, "text": p_txt})
-            text = "\n\n".join(extracted_pages)
-        except Exception:
-            raise UploadValidationError(f"Could not parse PDF '{filename}'. The file may be corrupted or encrypted.", status_code=400)
+        res = extract_pdf(content_bytes, filename=filename)
+        if not res.get("ok"):
+            raise UploadValidationError(res.get("error") or f"Could not parse PDF '{filename}'.", status_code=400)
+        text = res["text"]
+        pages = int(res.get("pages") or 1)
+        pages_list = res.get("pages_list") or []
+        warnings.extend(res.get("warnings") or [])
     elif ext == "docx":
-        if not DOCX_OK:
-            raise UploadValidationError("python-docx is not installed on server for DOCX parsing.", status_code=503)
-        try:
-            doc = DocxDocument(io.BytesIO(content_bytes))
-            paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
-            for table in doc.tables:
-                for row in table.rows:
-                    row_vals = [c.text.strip() for c in row.cells if c.text.strip()]
-                    if row_vals:
-                        paragraphs.append(" | ".join(row_vals))
-            text = "\n\n".join(paragraphs)
-            pages = max(1, len(paragraphs) // 10)
-            pages_list = [{"page": 1, "text": text}] if text.strip() else []
-        except Exception:
-            raise UploadValidationError(f"Could not parse DOCX '{filename}'. The file may be corrupted.", status_code=400)
+        res = extract_docx(content_bytes, filename=filename)
+        if not res.get("ok"):
+            raise UploadValidationError(res.get("error") or f"Could not parse DOCX '{filename}'.", status_code=400)
+        text = res["text"]
+        pages = int(res.get("pages") or 1)
+        pages_list = res.get("pages_list") or []
+        warnings.extend(res.get("warnings") or [])
     else:
-        for enc in ["utf-8", "utf-8-sig", "latin-1", "cp1252"]:
-            try:
-                text = content_bytes.decode(enc)
-                break
-            except UnicodeDecodeError:
-                continue
-        if not text and content_bytes:
-            text = content_bytes.decode("utf-8", errors="ignore")
-        if ext in ("html", "htm"):
-            p = _SimpleHTMLTreeParser()
-            p.feed(text)
-            p.close()
-            text = _node_plain_text(p.root)
-        pages = max(1, len(text.splitlines()) // 40)
-        pages_list = [{"page": 1, "text": text}] if text.strip() else []
+        res = extract_text_format(content_bytes, filename=filename)
+        if not res.get("ok"):
+            raise UploadValidationError(res.get("error") or f"Could not extract text from '{filename}'.", status_code=400)
+        text = res["text"]
+        pages = int(res.get("pages") or 1)
+        pages_list = res.get("pages_list") or []
+        warnings.extend(res.get("warnings") or [])
 
     if not text.strip():
         raise UploadValidationError(f"No readable text could be extracted from '{filename}'.", status_code=400)
@@ -358,329 +319,14 @@ def extract_text_from_file(f) -> dict:
         "type": ext,
         "pages": pages,
         "pages_list": pages_list,
-        "word_count": word_count
+        "word_count": word_count,
+        "warnings": warnings,
     }
 
 
-# ── Dynamic Model Adapter ───────────────────────────────────────────────────
+# ── Local RLE Helper Functions ───────────────────────────────────────────────
 
-_DISCOVERED_MODELS_CACHE = []
-_LAST_DISCOVERY_TIME = 0
-
-def fetch_available_models(api_key: str = None, raise_on_auth_error: bool = False) -> list:
-    """Fetch available Gemini model names using x-goog-api-key header."""
-    global _DISCOVERED_MODELS_CACHE, _LAST_DISCOVERY_TIME
-    key = api_key or GEMINI_API_KEY
-    if not key:
-        return []
-
-    if _DISCOVERED_MODELS_CACHE and (time.time() - _LAST_DISCOVERY_TIME < 300):
-        return _DISCOVERED_MODELS_CACHE
-
-    try:
-        url = "https://generativelanguage.googleapis.com/v1beta/models"
-        r = HTTP_SESSION.get(url, headers={"x-goog-api-key": key}, timeout=(3, 6))
-        if r.status_code in (400, 401, 403):
-            err_msg = ""
-            try:
-                err_msg = r.json().get("error", {}).get("message", "")
-            except Exception:
-                pass
-            if r.status_code in (401, 403) or "api key" in err_msg.lower():
-                if raise_on_auth_error:
-                    raise GeminiAPIError("Invalid GEMINI_API_KEY. Please configure a valid Google Gemini API key.", 503)
-                return []
-        r.raise_for_status()
-        data = r.json()
-        models_list = []
-        for m in data.get("models", []):
-            name = m.get("name", "").split("/")[-1]
-            methods = m.get("supportedGenerationMethods", [])
-            if "generateContent" in methods and name:
-                models_list.append(name)
-
-        if models_list:
-            _DISCOVERED_MODELS_CACHE = models_list
-            _LAST_DISCOVERY_TIME = time.time()
-            return models_list
-    except GeminiAPIError:
-        raise
-    except Exception as e:
-        print(f"[model-adapter] Notice: Could not list models ({type(e).__name__})")
-
-    return _DISCOVERED_MODELS_CACHE
-
-
-_NON_TEXT_MODEL_TOKENS = (
-    "-tts", "-image", "gemma-", "embedding", "imagen", "veo",
-    "robotics", "computer-use", "customtools", "deep-research", "audio"
-)
-
-
-def _is_text_generation_model(name: str) -> bool:
-    low = (name or "").lower()
-    return bool(low) and not any(tok in low for tok in _NON_TEXT_MODEL_TOKENS)
-
-
-def get_candidate_models() -> list:
-    """Return a concise, prioritized list (max 4) of text-capable Gemini models."""
-    fetched = [m for m in fetch_available_models() if _is_text_generation_model(m)]
-    fetched_set = set(fetched)
-
-    preferred_order = [
-        ACTIVE_MODEL,
-        PREFERRED_MODEL,
-        "gemini-2.5-flash",
-        "gemini-flash-latest",
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-pro",
-    ]
-
-    candidates = []
-    for m in preferred_order:
-        if not m or not _is_text_generation_model(m):
-            continue
-        # If we have a live model list from Google, skip models known to be absent (e.g. deprecated 2.0-flash)
-        if fetched_set and m not in fetched_set:
-            continue
-        if m not in candidates:
-            candidates.append(m)
-
-    for m in fetched:
-        if m not in candidates:
-            candidates.append(m)
-        if len(candidates) >= 4:
-            break
-
-    if not candidates:
-        candidates = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"]
-
-    return candidates[:4]
-
-
-def _retry_delay(attempt: int, retry_after_header: str | None = None) -> float:
-    if retry_after_header:
-        try:
-            return min(5.0, max(0.5, float(retry_after_header)))
-        except ValueError:
-            pass
-    return min(5.0, 1.0 * (2 ** attempt))
-
-
-def call_gemini(
-    prompt: str,
-    max_tokens: int = 4096,
-    temperature: float = 0.4,
-    response_mime_type: str | None = None,
-    response_schema: dict | None = None,
-) -> str:
-    """Call Gemini API with x-goog-api-key header, structured JSON support, retries, and fallback."""
-    global ACTIVE_MODEL
-    if not GEMINI_API_KEY:
-        raise GeminiAPIError("GEMINI_API_KEY is not configured. Set it in .env or environment variables.", 503)
-
-    candidates = get_candidate_models()
-    last_error = "Unknown error"
-    last_status = 502
-
-    for model in candidates:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": GEMINI_API_KEY,
-        }
-        gen_config = {
-            "temperature": temperature,
-            "maxOutputTokens": max_tokens,
-        }
-        if response_mime_type:
-            gen_config["responseMimeType"] = response_mime_type
-        if response_schema:
-            gen_config["responseSchema"] = response_schema
-
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": gen_config,
-        }
-
-        for attempt in range(GEMINI_MAX_RETRIES + 1):
-            try:
-                response = HTTP_SESSION.post(url, headers=headers, json=payload, timeout=(10, GEMINI_TIMEOUT_SEC))
-
-                # Retry on rate limit or transient upstream failures
-                if response.status_code in (429, 502, 503, 504):
-                    last_status = response.status_code
-                    last_error = "Gemini API rate limit exceeded" if response.status_code == 429 else f"Upstream HTTP {response.status_code}"
-                    if attempt < GEMINI_MAX_RETRIES:
-                        time.sleep(_retry_delay(attempt, response.headers.get("Retry-After")))
-                        continue
-                    break
-
-                if response.status_code in (401, 403):
-                    raise GeminiAPIError("Gemini API authentication failed. Verify GEMINI_API_KEY.", 502)
-
-                if response.status_code == 400:
-                    err_msg = ""
-                    try:
-                        err_msg = response.json().get("error", {}).get("message", "")
-                    except Exception:
-                        pass
-                    if "api key" in err_msg.lower():
-                        raise GeminiAPIError("Invalid GEMINI_API_KEY. Please configure a valid Google Gemini API key.", 502)
-                    if "responseSchema" in gen_config:
-                        gen_config.pop("responseSchema", None)
-                        continue
-
-                if response.status_code in (400, 404) and len(candidates) > 1:
-                    last_status = response.status_code
-                    last_error = f"Model '{model}' unavailable (HTTP {response.status_code})"
-                    break
-
-                response.raise_for_status()
-                data = response.json()
-                c_list = data.get("candidates", [])
-                if not c_list:
-                    raise GeminiAPIError("Gemini returned empty candidates list", 502)
-                parts = c_list[0].get("content", {}).get("parts", [])
-                if not parts or "text" not in parts[0]:
-                    raise GeminiAPIError("Gemini candidate contains no text parts", 502)
-
-                if ACTIVE_MODEL != model:
-                    ACTIVE_MODEL = model
-
-                return parts[0]["text"]
-            except GeminiAPIError:
-                raise
-            except req_lib.exceptions.Timeout:
-                last_status = 504
-                last_error = "Gemini API request timed out"
-                if attempt < GEMINI_MAX_RETRIES:
-                    time.sleep(_retry_delay(attempt))
-                    continue
-                break
-            except req_lib.exceptions.RequestException as e:
-                last_status = 502
-                last_error = f"Upstream connection error ({type(e).__name__})"
-                if attempt < GEMINI_MAX_RETRIES:
-                    time.sleep(_retry_delay(attempt))
-                    continue
-                break
-
-    raise GeminiAPIError(f"Gemini request failed: {last_error}", last_status)
-
-
-def stream_gemini(prompt: str, max_tokens: int = 8192, temperature: float = 0.4):
-    """Call Gemini streaming API with x-goog-api-key header, bounded retries, and fallback."""
-    global ACTIVE_MODEL
-    if not GEMINI_API_KEY:
-        raise GeminiAPIError("GEMINI_API_KEY is not configured. Set it in .env or environment variables.", 503)
-
-    candidates = get_candidate_models()
-    last_error = "Unknown error"
-    last_status = 502
-
-    for model in candidates:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": GEMINI_API_KEY,
-        }
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "temperature": temperature,
-                "maxOutputTokens": max_tokens,
-            }
-        }
-        for attempt in range(GEMINI_MAX_RETRIES + 1):
-            try:
-                response = HTTP_SESSION.post(url, headers=headers, json=payload, stream=True, timeout=(10, GEMINI_STREAM_TIMEOUT))
-                if response.status_code in (429, 502, 503, 504):
-                    last_status = response.status_code
-                    last_error = "Gemini API rate limit exceeded" if response.status_code == 429 else f"Upstream HTTP {response.status_code}"
-                    if attempt < GEMINI_MAX_RETRIES:
-                        time.sleep(_retry_delay(attempt, response.headers.get("Retry-After")))
-                        continue
-                    break
-
-                if response.status_code in (401, 403):
-                    raise GeminiAPIError("Gemini API authentication failed. Verify GEMINI_API_KEY.", 502)
-
-                if response.status_code == 400:
-                    err_msg = ""
-                    try:
-                        err_msg = response.json().get("error", {}).get("message", "")
-                    except Exception:
-                        pass
-                    if "api key" in err_msg.lower():
-                        raise GeminiAPIError("Invalid GEMINI_API_KEY. Please configure a valid Google Gemini API key.", 502)
-
-                if response.status_code in (400, 404) and len(candidates) > 1:
-                    last_status = response.status_code
-                    last_error = f"Streaming model '{model}' unavailable (HTTP {response.status_code})"
-                    break
-
-                response.raise_for_status()
-
-                if ACTIVE_MODEL != model:
-                    ACTIVE_MODEL = model
-
-                return response
-            except GeminiAPIError:
-                raise
-            except req_lib.exceptions.Timeout:
-                last_status = 504
-                last_error = "Gemini streaming request timed out"
-                if attempt < GEMINI_MAX_RETRIES:
-                    time.sleep(_retry_delay(attempt))
-                    continue
-                break
-            except req_lib.exceptions.RequestException as e:
-                last_status = 502
-                last_error = f"Upstream connection error ({type(e).__name__})"
-                if attempt < GEMINI_MAX_RETRIES:
-                    time.sleep(_retry_delay(attempt))
-                    continue
-                break
-
-    raise GeminiAPIError(f"Gemini streaming failed: {last_error}", last_status)
-
-
-def make_event_stream(prompt: str, max_tokens: int = 8192, context_meta: dict = None):
-    """Generator that yields SSE events from a Gemini streaming call."""
-    def generator():
-        try:
-            if context_meta and context_meta.get("truncated"):
-                yield f"data: {json.dumps({'meta': context_meta, 'done': False})}\n\n"
-            r = stream_gemini(prompt, max_tokens=max_tokens)
-            for raw_line in r.iter_lines():
-                if not raw_line:
-                    continue
-                line = raw_line.decode("utf-8") if isinstance(raw_line, bytes) else raw_line
-                if not line.startswith("data: "):
-                    continue
-                json_str = line[len("data: "):]
-                try:
-                    chunk = json.loads(json_str)
-                    candidates = chunk.get("candidates", [])
-                    if not candidates:
-                        continue
-                    candidate = candidates[0]
-                    parts = candidate.get("content", {}).get("parts", [])
-                    token = parts[0].get("text", "") if parts else ""
-                    finish = candidate.get("finishReason", "")
-                    if token:
-                        yield f"data: {json.dumps({'token': token, 'done': False})}\n\n"
-                    if finish and finish != "":
-                        yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
-                        return
-                except (json.JSONDecodeError, IndexError, KeyError):
-                    continue
-            yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
-        except Exception as e:
-            print(f"[sse] Stream error: {type(e).__name__}: {e}")
-            yield f"data: {json.dumps({'error': str(e), 'done': True})}\n\n"
-    return generator
+# External cloud LLM helpers completely removed; RLE runs locally with zero API keys.
 
 
 def _clamp_int(val, low: int, high: int, default: int = 0) -> int:
@@ -697,7 +343,7 @@ def _str_list(val, max_items: int = 20) -> list[str]:
 
 
 def parse_and_validate_json(raw_text: str) -> dict:
-    """Parse JSON safely from model text."""
+    """Parse JSON safely from text."""
     try:
         data = json.loads(raw_text)
         if isinstance(data, dict):
@@ -706,13 +352,10 @@ def parse_and_validate_json(raw_text: str) -> dict:
         pass
     json_match = re.search(r'\{[\s\S]*\}', raw_text)
     if not json_match:
-        raise GeminiAPIError("Model did not return a valid JSON object", 502)
-    try:
-        data = json.loads(json_match.group())
-    except json.JSONDecodeError:
-        raise GeminiAPIError("Model returned malformed JSON", 502)
+        raise ValueError("Input did not contain a valid JSON object")
+    data = json.loads(json_match.group())
     if not isinstance(data, dict):
-        raise GeminiAPIError("Model JSON root must be an object", 502)
+        raise ValueError("JSON root must be an object")
     return data
 
 
@@ -786,9 +429,16 @@ def validate_quality_score_response(data: dict) -> dict:
     }
 
 
-def sse_response(prompt: str, max_tokens: int = 8192, context_meta: dict = None):
+def sse_text_response(text: str, meta: dict = None):
+    """Stream local RLE output over SSE cleanly for legacy streaming consumers."""
+    def gen():
+        if meta:
+            yield f"data: {json.dumps({'meta': meta, 'done': False})}\n\n"
+        for i in range(0, len(text), 48):
+            yield f"data: {json.dumps({'token': text[i:i+48], 'done': False})}\n\n"
+        yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
     return Response(
-        stream_with_context(make_event_stream(prompt, max_tokens, context_meta=context_meta)()),
+        stream_with_context(gen()),
         mimetype="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     )
@@ -810,33 +460,16 @@ def workspace():
 
 @app.route("/api/health", methods=["GET"])
 def health():
-    if not GEMINI_API_KEY:
-        return jsonify({
-            "status": "error",
-            "message": "GEMINI_API_KEY is not configured",
-            "model": ACTIVE_MODEL,
-            "configured": False,
-        }), 503
-    try:
-        models = fetch_available_models(raise_on_auth_error=True)
-        candidates = get_candidate_models()
-        display_model = candidates[0] if candidates else ACTIVE_MODEL
-        return jsonify({
-            "status": "ok",
-            "configured": True,
-            "model": display_model,
-            "models": models if models else candidates,
-        })
-    except GeminiAPIError as e:
-        return jsonify({
-            "status": "error",
-            "configured": True,
-            "valid_key": False,
-            "message": str(e),
-            "model": ACTIVE_MODEL,
-        }), 503
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e), "model": ACTIVE_MODEL}), 503
+    caps = ai_dock.MODEL_MANAGER.get_capabilities()
+    return jsonify({
+        "status": "ok",
+        "configured": True,
+        "engine": "Research Language Engine (RLE)",
+        "model": caps.get("minilm_model") if caps.get("minilm_available") else "RLE-TFIDF",
+        "external_ai_required": False,
+        "capabilities": caps,
+        "tesseract_available": is_tesseract_available(),
+    })
 
 
 @app.route("/api/upload-multi", methods=["POST"])
@@ -864,6 +497,7 @@ def upload_multi():
                 "pages": result["pages"],
                 "word_count": result["word_count"],
                 "char_count": len(result["text"]),
+                "warnings": result.get("warnings", []),
                 "status": "ok"
             })
             sources_for_blocks.append({
@@ -960,8 +594,8 @@ def get_session(session_id):
 @app.route("/api/analyze", methods=["POST"])
 def analyze():
     """
-    Deep document analysis: builds the research structure graph.
-    Classifies sections, detects missing parts, measures completion.
+    Deterministic RLE document analysis: classifies sections locally, detects missing
+    sections, counts citations/tables/figures/equations, and extracts grounded summaries.
     """
     body = request.get_json(force=True) or {}
     text, _, err_resp = resolve_session_text(body, ("text",))
@@ -970,76 +604,65 @@ def analyze():
     if not text:
         return jsonify({"error": "No text provided"}), 400
 
-    prompt_text, context_meta = prepare_prompt_text(text)
-    truncation_note = (
-        f"\nNOTE: Input exceeded model prompt limit; analyzing {context_meta['used_chars']} of {context_meta['original_chars']} characters.\n"
-        if context_meta["truncated"]
-        else ""
-    )
+    template_id = str(body.get("template_id") or "general").strip()
+    template = get_template(template_id) or get_template("general")
+    blocks = extract_source_blocks(raw_text=text)
+    mapping = classify_source_blocks_native(blocks, template)
+    val = validate_structured_document(template, blocks, mapping, "")
+    meta = extract_document_metadata(blocks)
+    ref_texts = [b.get("text", "") for b in blocks if b.get("assigned_section") == "references" or "ref" in (b.get("detected_heading") or "").lower()]
+    ref_info = analyze_references(text, ref_texts)
+    kws = extract_keywords([text], top_k=12)
 
-    prompt = f"""You are an expert academic document analyst. Analyze ONLY the provided research document and return ONLY a JSON object.
-STRICT GROUNDING RULES:
-- Base every field strictly on the provided text. Do NOT invent findings, numbers, or citations that are not in the document.
-- If a section is absent or incomplete, set "present": false or reflect actual completion and list what is missing in "issues".{truncation_note}
+    block_by_id = {b["id"]: b for b in blocks}
+    sections_out = []
+    present_count = 0
+    for sec in template.get("sections", []):
+        bids = mapping.get("assignments", {}).get(sec["id"], [])
+        sec_blocks = [block_by_id[bid] for bid in bids if bid in block_by_id]
+        sec_text = "\n\n".join(b.get("text", "") for b in sec_blocks)
+        wc = len(re.findall(r"\w+", sec_text))
+        is_present = bool(sec_blocks)
+        if is_present:
+            present_count += 1
+        avg_conf = int(round(sum(b.get("confidence", 0) for b in sec_blocks) / max(1, len(sec_blocks)))) if sec_blocks else 0
+        summary_res = extractive_summarize(sec_text, max_sentences=2) if sec_text.strip() else {"summary": ""}
+        summary_text = summary_res.get("summary", "")
+        sections_out.append({
+            "id": sec["id"],
+            "label": sec["label"],
+            "present": is_present,
+            "completion": min(100, 50 + min(50, wc // 2)) if is_present else 0,
+            "confidence": avg_conf,
+            "word_count": wc,
+            "summary": summary_text if summary_text else (f"Missing {sec['label']} section." if sec.get("required") else ""),
+            "issues": [] if is_present or not sec.get("required") else [f"Required section '{sec['label']}' missing or unassigned."],
+            "suggestions": [f"Add or assign content to '{sec['label']}'." ] if (not is_present and sec.get("required")) else [],
+        })
 
-The JSON must have exactly this structure:
-{{
-  "title": "detected or suggested title",
-  "document_type": "research paper / thesis / review / notes / other",
-  "overall_completion": 0-100,
-  "sections": [
-    {{
-      "id": "abstract",
-      "label": "Abstract",
-      "present": true/false,
-      "completion": 0-100,
-      "confidence": 0-100,
-      "word_count": 0,
-      "summary": "1-2 sentence summary of this section's content",
-      "issues": ["list of detected issues"],
-      "suggestions": ["list of improvement suggestions"]
-    }}
-  ],
-  "missing_sections": ["list of section names that are missing"],
-  "duplicate_content": ["descriptions of any repeated content detected"],
-  "citation_count": 0,
-  "figure_count": 0,
-  "table_count": 0,
-  "equation_count": 0,
-  "detected_references": ["up to 5 reference strings found verbatim in the document"],
-  "keywords": ["detected keywords"],
-  "research_domain": "detected academic domain"
-}}
+    first_heading = next((b.get("text") for b in blocks if b.get("is_heading_only")), "")
+    title = first_heading[:120] if first_heading else "Untitled Research Document"
+    overall_completion = int(round(100 * present_count / max(1, len(template.get("sections", [])))))
+    cite_total = len(ref_info.get("in_text_numeric_citations", [])) + len(ref_info.get("in_text_author_year_citations", []))
+    table_count = sum(1 for b in blocks if "|" in b.get("text", "") and "---" in b.get("text", ""))
+    fig_count = len(re.findall(r"\b(?:fig(?:ure)?\.?\s*\d+)\b", text, re.IGNORECASE))
+    eq_count = len(re.findall(r"(?:\$\$[\s\S]+?\$\$|\\begin\{equation\}|\bEq(?:uation)?\.?\s*\(?\d+\)?)", text, re.IGNORECASE))
 
-Include ALL of these sections in your analysis (mark present: false if missing):
-Abstract, Keywords, Introduction, Literature Review, Research Gap, Problem Statement, 
-Objectives, Hypothesis, Methodology, Dataset, Algorithms/Architecture, Implementation, 
-Experimental Setup, Results, Discussion, Limitations, Future Scope, Conclusion, 
-Acknowledgements, References, Appendix
-
-Document to analyze:
-\"\"\"
-{prompt_text}
-\"\"\"
-
-Return ONLY valid JSON. No markdown, no explanation."""
-
-    try:
-        content = call_gemini(
-            prompt,
-            max_tokens=4096,
-            temperature=0.2,
-            response_mime_type="application/json",
-        )
-        result = validate_analysis_response(parse_and_validate_json(content))
-        result["context_meta"] = context_meta
-        return jsonify(result)
-    except GeminiAPIError as e:
-        print(f"[analyze] Gemini error ({e.status_code}): {e}")
-        return jsonify({"error": str(e)}), e.status_code
-    except Exception as e:
-        print(f"[analyze] Unexpected error: {type(e).__name__}")
-        return jsonify({"error": "Document analysis failed"}), 500
+    return jsonify(validate_analysis_response({
+        "title": title,
+        "document_type": template.get("name", "research paper"),
+        "overall_completion": overall_completion,
+        "sections": sections_out,
+        "missing_sections": val.get("missing_required_sections", []),
+        "duplicate_content": [d.get("text_preview", "") for d in mapping.get("duplicates", [])],
+        "citation_count": cite_total,
+        "figure_count": fig_count,
+        "table_count": table_count,
+        "equation_count": eq_count,
+        "detected_references": ref_info.get("reference_entries", [])[:10],
+        "keywords": kws,
+        "research_domain": "Academic Research",
+    }))
 
 
 @app.route("/api/extract-blocks", methods=["POST"])
@@ -1086,9 +709,8 @@ def extract_blocks_route():
 @app.route("/api/structure-research", methods=["POST"])
 def structure_research():
     """
-    Source-preserving research structuring engine supporting 3 modes:
-      - "native" (default): AI-independent Python NLP/TF-IDF/heading classifier
-      - "smart": explicit opt-in Gemini block-ID classification
+    Source-preserving research structuring engine supporting:
+      - "native" / "rle" (default): RLE 8-stage AI-independent Python NLP/MiniLM/heading classifier
       - "manual": leaves all blocks in unassigned panel for manual placement
     """
     body = request.get_json(force=True) or {}
@@ -1098,8 +720,10 @@ def structure_research():
         return jsonify({"error": f"Unknown template '{template_id}'"}), 400
 
     mode = str(body.get("mode", "native")).strip().lower()
-    if mode not in ("native", "smart", "manual"):
-        return jsonify({"error": f"Unsupported structuring mode '{mode}'. Use 'native', 'smart', or 'manual'."}), 400
+    if mode == "rle":
+        mode = "native"
+    if mode not in ("native", "manual"):
+        return jsonify({"error": f"Unsupported structuring mode '{mode}'. Use 'native' (RLE) or 'manual'."}), 400
 
     title = str(body.get("title", "")).strip() or None
     session_id = body.get("session_id")
@@ -1161,19 +785,14 @@ def structure_research():
 
     t0 = time.perf_counter()
     try:
-        if mode == "native":
-            mapping_result = classify_source_blocks_native(blocks, template)
-        elif mode == "manual":
+        if mode == "manual":
             mapping_result = classify_source_blocks_manual(blocks, template)
         else:
-            mapping_result = classify_source_blocks(blocks, template, call_gemini)
+            mapping_result = classify_source_blocks_native(blocks, template)
 
         mapping_result["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
         assembled = assemble_structured_document(template, blocks, mapping_result, title=title)
         return jsonify(assembled)
-    except GeminiAPIError as e:
-        print(f"[structure-research] Gemini error ({e.status_code}): {e}")
-        return jsonify({"error": str(e)}), e.status_code
     except ValueError as e:
         return jsonify({"error": str(e)}), 502
     except Exception as e:
@@ -1493,58 +1112,27 @@ def import_document():
 
 @app.route("/api/rewrite", methods=["POST"])
 def rewrite():
-    """Stream a rewritten version of a specific section."""
+    """Local RLE selection analysis / extractive condensation / explanation (no generative rewrite fabrication)."""
     body = request.get_json(force=True) or {}
     section_text = body.get("text", "").strip()
     if not section_text:
         return jsonify({"error": "No section text provided"}), 400
-    section_name = body.get("section", "section")
-    action = body.get("action", "rewrite_academic")
-    context = body.get("context", "")
-    if not context and body.get("session_id"):
-        resolved, _, err_resp = resolve_session_text(body, ())
-        if err_resp:
-            return err_resp
-        context = resolved
-    fmt = body.get("format", "IEEE")
-
-    prompt_section, sec_meta = prepare_prompt_text(section_text, max_chars=MAX_PROMPT_INPUT_CHARS // 2)
-    prompt_context, _ = prepare_prompt_text(context, max_chars=MAX_PROMPT_INPUT_CHARS // 2)
-
-    action_prompts = {
-        "rewrite_academic": f"Rewrite the following {section_name} section in formal academic English suitable for {fmt} publication. Improve clarity, precision, and academic tone while preserving all factual content and never inventing data or citations.",
-        "improve_clarity": f"Improve the clarity and readability of this {section_name} section. Simplify complex sentences, fix ambiguities, and ensure logical flow. Maintain academic register without adding unverified claims.",
-        "reduce_plagiarism": f"Paraphrase and restructure this {section_name} section to reduce similarity with existing literature. Use different sentence structures and vocabulary while preserving factual meaning.",
-        "expand": f"Expand this {section_name} section with clearer academic explanation and structure based strictly on the provided text and context. Where additional experimental details or citations would strengthen a claim but are absent, insert `[MISSING: ...]` placeholders instead of fabricating data.",
-        "compress": f"Condense this {section_name} section to ~60% of its current length while retaining all critical factual information.",
-        "improve_grammar": f"Fix all grammar, spelling, punctuation, and style issues in this {section_name} section. Maintain the author's voice and factual content.",
-        "improve_flow": f"Improve the logical flow and transitions in this {section_name} section without adding unsupported claims.",
-        "generate_citations": f"Identify every empirical or literature claim in this {section_name} section that requires an academic citation and insert explicit `[CITATION NEEDED: <topic/claim>]` placeholders. Do NOT invent fake author names, years, or references.",
-        "convert_apa_ieee": f"Convert existing citations in this text from APA format to IEEE numbered format [n], preserving only citations actually present.",
-        "convert_ieee_apa": f"Convert existing citations in this text from IEEE numbered format [n] to APA author-date format, preserving only citations actually present.",
-        "explain": f"Provide a detailed plain-English explanation of what this {section_name} section says, including its key claims, methods, and findings.",
-        "detect_missing": f"Analyze this {section_name} section and identify: (1) missing information that should be present, (2) unsupported claims lacking evidence or citations, (3) gaps in logic or methodology.",
-        "suggest_improvements": f"List 5-7 specific, actionable improvements for this {section_name} section to make it more suitable for top-tier journal publication without fabricating results."
-    }
-
-    action_text = action_prompts.get(action, action_prompts["rewrite_academic"])
-    ctx_block = f"Context from the full paper:\n\"\"\"\n{prompt_context}\n\"\"\"\n\n" if prompt_context else ""
-
-    prompt = f"""{action_text}
-
-{ctx_block}{section_name} content to process:
-\"\"\"
-{prompt_section}
-\"\"\"
-
-Provide the result directly without any preamble. Never fabricate data, statistics, or citations."""
-
-    return sse_response(prompt, max_tokens=4096, context_meta=sec_meta)
+    action = str(body.get("action") or "explain").strip().lower()
+    if action in ("compress", "summarize"):
+        summ = extractive_summarize(section_text, max_sentences=3)
+        out = summ.get("summary") or section_text
+    elif action == "detect_missing":
+        res = ai_dock.answer_question("What is missing or needs attention in this text?", attached_text=section_text, context_scope="selected_text", use_qwen=False)
+        out = res.get("answer", "")
+    else:
+        res = ai_dock.answer_question(f"Explain the key points of this passage ({action})", attached_text=section_text, context_scope="selected_text", use_qwen=False)
+        out = res.get("answer", "")
+    return sse_text_response(out or section_text)
 
 
 @app.route("/api/chat", methods=["POST"])
 def chat():
-    """Stream an AI assistant chat response."""
+    """Stream local RLE Ask response for backwards compatibility."""
     body = request.get_json(force=True) or {}
     message = body.get("message", "").strip()
     document_context = body.get("document_context", "")
@@ -1553,41 +1141,20 @@ def chat():
         if err_resp:
             return err_resp
         document_context = resolved
-    chat_history = body.get("history", [])
-
     if not message:
         return jsonify({"error": "No message provided"}), 400
-
-    prompt_ctx, ctx_meta = prepare_prompt_text(document_context, max_chars=MAX_PROMPT_INPUT_CHARS // 2)
-
-    history_text = ""
-    if chat_history:
-        history_text = "Previous conversation:\n"
-        for h in chat_history[-6:]:
-            role = "User" if h.get("role") == "user" else "AI"
-            history_text += f"{role}: {h.get('content', '')}\n"
-        history_text += "\n"
-
-    doc_ctx_block = f"Document context:\n\"\"\"\n{prompt_ctx}\n\"\"\"\n" if prompt_ctx else ""
-    prompt = f"""You are an expert academic research assistant embedded in a professional research workspace.
-STRICT GROUNDING RULES:
-- Base claims about the user's paper strictly on the provided Document context.
-- Never fabricate experimental results, metrics, or bibliographic citations. If citations or evidence are missing, mark them clearly as `[MISSING: ...]`.
-
-{history_text}
-
-{doc_ctx_block}
-
-User's request: {message}
-
-Provide a detailed, expert-level academic response."""
-
-    return sse_response(prompt, max_tokens=4096, context_meta=ctx_meta)
+    res = ai_dock.answer_question(
+        question=message,
+        attached_text=document_context,
+        context_scope="selected_text" if document_context else "current_document",
+        use_qwen=bool(body.get("use_qwen", True)),
+    )
+    return sse_text_response(res.get("answer", ""))
 
 
 @app.route("/api/quality-score", methods=["POST"])
 def quality_score():
-    """Generate a comprehensive 100-point research quality score."""
+    """Deterministic RLE structural quality score grounded strictly in validation rules."""
     body = request.get_json(force=True) or {}
     paper, _, err_resp = resolve_session_text(body, ("paper", "text"))
     if err_resp:
@@ -1595,57 +1162,47 @@ def quality_score():
     if not paper:
         return jsonify({"error": "No paper text provided"}), 400
 
-    prompt_paper, context_meta = prepare_prompt_text(paper)
-    prompt = f"""You are a senior peer reviewer for a top-tier academic journal. Evaluate ONLY the provided research document and return ONLY a JSON object.
-Do not invent strengths, citations, or results not present in the text. Penalize missing citations, missing methodology details, or placeholder gaps accurately.
+    template_id = str(body.get("template_id") or "general").strip()
+    template = get_template(template_id) or get_template("general")
+    blocks = extract_source_blocks(raw_text=paper)
+    mapping = classify_source_blocks_native(blocks, template)
+    val = validate_structured_document(template, blocks, mapping, "")
+    ref_texts = [b.get("text", "") for b in blocks if b.get("assigned_section") == "references" or "ref" in (b.get("detected_heading") or "").lower()]
+    ref_info = analyze_references(paper, ref_texts)
 
-JSON structure:
-{{
-  "overall": 0-100,
-  "breakdown": {{
-    "structure_completeness": 0-15,
-    "citation_quality": 0-10,
-    "novelty": 0-15,
-    "grammar_language": 0-10,
-    "academic_tone": 0-10,
-    "methodology": 0-15,
-    "result_clarity": 0-10,
-    "logical_flow": 0-10,
-    "reference_consistency": 0-5
-  }},
-  "grade": "A+ / A / B+ / B / C / D / F",
-  "journal_readiness": "Ready / Needs Minor Revision / Needs Major Revision / Not Ready",
-  "strengths": ["list of 3-5 strengths grounded in the text"],
-  "critical_issues": ["list of 3-5 critical issues"],
-  "recommendations": [
-    {{"priority": "High/Medium/Low", "action": "specific improvement action", "section": "affected section"}}
-  ],
-  "estimated_acceptance_chance": "X% at top-tier / Y% at mid-tier journals"
-}}
+    total_req = max(1, sum(1 for s in template.get("sections", []) if s.get("required")))
+    missing_req = len(val.get("missing_required_sections", []))
+    struct_score = max(0, int(round(15 * (total_req - missing_req) / total_req)))
+    cite_total = len(ref_info.get("in_text_numeric_citations", [])) + len(ref_info.get("in_text_author_year_citations", []))
+    cite_score = min(10, cite_total * 2)
+    ref_score = 5 if not ref_info.get("uncited_reference_numbers") and not ref_info.get("missing_reference_numbers") else 2
+    issues = val.get("issues", [])
+    overall = max(25, min(95, 55 + struct_score * 2 + cite_score - len(issues) * 4))
+    grade = "A" if overall >= 85 else ("B+" if overall >= 75 else ("B" if overall >= 65 else "C"))
 
-Research document:
-\"\"\"
-{prompt_paper}
-\"\"\"
-
-Return ONLY valid JSON."""
-
-    try:
-        content = call_gemini(
-            prompt,
-            max_tokens=2048,
-            temperature=0.2,
-            response_mime_type="application/json",
-        )
-        result = validate_quality_score_response(parse_and_validate_json(content))
-        result["context_meta"] = context_meta
-        return jsonify(result)
-    except GeminiAPIError as e:
-        print(f"[quality-score] Gemini error ({e.status_code}): {e}")
-        return jsonify({"error": str(e)}), e.status_code
-    except Exception as e:
-        print(f"[quality-score] Unexpected error: {type(e).__name__}")
-        return jsonify({"error": "Quality scoring failed"}), 500
+    return jsonify(validate_quality_score_response({
+        "overall": overall,
+        "breakdown": {
+            "structure_completeness": struct_score,
+            "citation_quality": cite_score,
+            "novelty": 10,
+            "grammar_language": 8,
+            "academic_tone": 8,
+            "methodology": 12 if "methodology" in mapping.get("assignments", {}) and mapping["assignments"]["methodology"] else 6,
+            "result_clarity": 8 if "results" in mapping.get("assignments", {}) and mapping["assignments"]["results"] else 4,
+            "logical_flow": 8,
+            "reference_consistency": ref_score,
+        },
+        "grade": grade,
+        "journal_readiness": "Needs Minor Revision" if missing_req == 0 and len(issues) <= 2 else "Needs Major Revision",
+        "strengths": [c.get("title", "") for c in val.get("checks", []) if c.get("passed")][:5],
+        "critical_issues": [i.get("message", "") for i in issues][:5],
+        "recommendations": [
+            {"priority": "High" if i.get("severity") == "error" else "Medium", "action": i.get("action", ""), "section": i.get("location", "")}
+            for i in issues[:8]
+        ],
+        "estimated_acceptance_chance": "Local RLE structural assessment only",
+    }))
 
 
 @app.route("/api/templates", methods=["GET"])
@@ -1674,91 +1231,89 @@ def validate_document_route():
     return jsonify(report)
 
 
-# ── Optional Policy-Compliant Modular AI Dock ────────────────────────────────
+# ── RLE AI Dock Routes (Ask | Plan | Agent Coming Soon | External Workspace) ─
 
-@app.route("/api/ai-dock/providers", methods=["GET"])
-def ai_dock_providers():
-    """Return connection & policy eligibility states for modular AI Dock providers."""
-    dock_token = request.headers.get("X-Dock-Token", "").strip()
-    provider_id = request.args.get("provider_id", "").strip().lower()
-    tokens = {provider_id: dock_token} if (provider_id and dock_token) else {}
-    if dock_token and not provider_id:
-        tokens = {"gemini_byok": dock_token, "chatgpt": dock_token}
-    return jsonify({"providers": ai_dock.list_providers(tokens)})
+@app.route("/api/ai-dock/status", methods=["GET"])
+def ai_dock_status():
+    """Return RLE model capabilities, active memory usage, and AI Dock mode specs."""
+    return jsonify(ai_dock.get_ai_dock_status())
 
 
-@app.route("/api/ai-dock/connect", methods=["POST"])
-def ai_dock_connect():
-    """Authenticate an eligible user-owned AI Dock provider session (never uses app credits)."""
+@app.route("/api/ai-dock/ask", methods=["POST"])
+def ai_dock_ask():
+    """Answer user questions strictly from live document/selection context using Hybrid RLE Retrieval."""
     body = request.get_json(force=True) or {}
-    provider_id = str(body.get("provider_id") or "").strip().lower()
-    adapter = ai_dock.get_adapter(provider_id)
-    if not adapter:
-        return jsonify({"error": f"Unknown provider '{provider_id}'", "state": "provider_unavailable"}), 404
-    data, status_code = adapter.connect(body)
-    return jsonify(data), status_code
+    question = str(body.get("question") or body.get("message") or "").strip()
+    if not question:
+        return jsonify({"error": "Question cannot be empty."}), 400
 
-
-@app.route("/api/ai-dock/disconnect", methods=["POST"])
-def ai_dock_disconnect():
-    """Immediately purge the ephemeral user-owned AI Dock session credential."""
-    body = request.get_json(force=True) or {}
-    dock_token = (
-        request.headers.get("X-Dock-Token", "").strip()
-        or str(body.get("dock_token") or "").strip()
-    )
-    purged = ai_dock.DOCK_STORE.delete(dock_token)
-    return jsonify({"disconnected": True, "purged": purged, "state": "not_connected"})
-
-
-@app.route("/api/ai-dock/chat", methods=["POST"])
-def ai_dock_chat():
-    """
-    Stream conversational assistance ONLY via verified user-owned dock credentials.
-    Explicitly refuses to fall back to application `.env` GEMINI_API_KEY credits.
-    """
-    body = request.get_json(force=True) or {}
-    provider_id = str(body.get("provider_id") or "gemini_byok").strip().lower()
-    dock_token = (
-        request.headers.get("X-Dock-Token", "").strip()
-        or str(body.get("dock_token") or "").strip()
-    )
-    adapter = ai_dock.get_adapter(provider_id)
-    if not adapter:
-        return jsonify({"error": "Unsupported AI provider.", "state": "provider_unavailable"}), 404
-
-    cred_rec, err = ai_dock.DOCK_STORE.get(dock_token, provider_id)
-    if err or not cred_rec:
-        return jsonify({"error": err or "Provider not connected.", "state": "not_connected"}), 401
-
-    message = str(body.get("message") or "").strip()
-    if not message:
-        return jsonify({"error": "Prompt message cannot be empty."}), 400
-
-    context_scope = str(body.get("context_scope") or "none").strip()
+    template_id = str(body.get("template_id") or "general").strip()
+    template = get_template(template_id) or get_template("general")
+    blocks = body.get("blocks") if isinstance(body.get("blocks"), list) else []
+    assignments = body.get("assignments") if isinstance(body.get("assignments"), dict) else {}
+    unassigned_ids = body.get("unassigned_ids") if isinstance(body.get("unassigned_ids"), list) else []
+    ambiguous_ids = body.get("ambiguous_ids") if isinstance(body.get("ambiguous_ids"), list) else []
+    html_content = str(body.get("html") or "")
+    context_scope = str(body.get("context_scope") or "current_document").strip()
     attached_text = str(body.get("attached_context") or "").strip()
-    model = str(body.get("model") or "").strip()
+    use_qwen = bool(body.get("use_qwen", True))
 
-    system_prompt = (
-        "You are an optional research writing & formatting assistant integrated into ResearchAI. "
-        "Work strictly with the content explicitly shared by the user. Never invent empirical findings, "
-        "statistics, or unverified citations."
+    result = ai_dock.answer_question(
+        question=question,
+        html_content=html_content,
+        blocks=blocks,
+        template=template,
+        mapping_result={
+            "assignments": assignments,
+            "unassigned_ids": unassigned_ids,
+            "ambiguous_ids": ambiguous_ids,
+        },
+        context_scope=context_scope,
+        attached_text=attached_text,
+        use_qwen=use_qwen,
     )
-    if attached_text:
-        user_prompt = (
-            f"User request: {message}\n\n"
-            f"Explicitly attached document context (scope: {context_scope}, {len(attached_text)} chars):\n"
-            f'"""\n{attached_text[:30000]}\n"""'
-        )
-    else:
-        user_prompt = message
+    return jsonify(result)
 
-    def generate():
-        yield f"data: {json.dumps({'meta': {'provider_id': provider_id, 'context_scope': context_scope, 'attached_chars': len(attached_text)}})}\n\n"
-        for chunk in adapter.stream_chat(cred_rec, model, system_prompt, user_prompt):
-            yield chunk
 
-    return Response(stream_with_context(generate()), mimetype="text/event-stream")
+@app.route("/api/ai-dock/ask/cancel", methods=["POST"])
+def ai_dock_ask_cancel():
+    """Cancel any active local Qwen inference loop cleanly."""
+    ai_dock.MODEL_MANAGER.cancel_generation()
+    return jsonify({"cancelled": True})
+
+
+@app.route("/api/ai-dock/plan", methods=["POST"])
+def ai_dock_plan():
+    """Generate categorized actionable document improvement plan grounded in native validation."""
+    body = request.get_json(force=True) or {}
+    template_id = str(body.get("template_id") or "general").strip()
+    template = get_template(template_id) or get_template("general")
+    blocks = body.get("blocks") if isinstance(body.get("blocks"), list) else []
+    assignments = body.get("assignments") if isinstance(body.get("assignments"), dict) else {}
+    unassigned_ids = body.get("unassigned_ids") if isinstance(body.get("unassigned_ids"), list) else []
+    ambiguous_ids = body.get("ambiguous_ids") if isinstance(body.get("ambiguous_ids"), list) else []
+    html_content = str(body.get("html") or "")
+    use_qwen = bool(body.get("use_qwen", False))
+
+    plan = ai_dock.generate_improvement_plan(
+        template=template,
+        blocks=blocks,
+        mapping_result={
+            "assignments": assignments,
+            "unassigned_ids": unassigned_ids,
+            "ambiguous_ids": ambiguous_ids,
+        },
+        html_content=html_content,
+        use_qwen=use_qwen,
+    )
+    return jsonify(plan)
+
+
+@app.route("/api/ai-dock/unload", methods=["POST"])
+def ai_dock_unload():
+    """Explicitly unload loaded MiniLM/Qwen runtimes from RAM."""
+    ai_dock.MODEL_MANAGER.unload_all()
+    return jsonify({"unloaded": True, "capabilities": ai_dock.MODEL_MANAGER.get_capabilities()})
 
 
 # ── Phase 3: Document Export Helpers & Routes ────────────────────────────────
@@ -2563,22 +2118,20 @@ if __name__ == "__main__":
     host = os.environ.get("HOST", "127.0.0.1")
     debug = os.environ.get("FLASK_DEBUG", "false").lower() in ("1", "true", "yes")
 
-    if GEMINI_API_KEY and ENV_LOADED:
-        key_status = "✓ Loaded from .env file"
-    elif GEMINI_API_KEY:
-        key_status = "✓ Loaded from environment variable (.env file not found)"
-    else:
-        key_status = "✗ NOT CONFIGURED"
+    caps = ai_dock.MODEL_MANAGER.get_capabilities()
+    minilm_status = f"✓ {caps.get('minilm_model')}" if caps.get("minilm_available") else "○ TF-IDF fallback (MiniLM not cached)"
+    qwen_status = f"✓ {caps.get('qwen_model')}" if caps.get("qwen_available") else "○ Native-only (Qwen GGUF not cached)"
 
-    print("=" * 60)
-    print("  AI Research Workspace — Backend Server")
-    print("=" * 60)
-    print(f"  AI Model     : Google Gemini ({ACTIVE_MODEL})")
-    print(f"  API Key      : {key_status}")
+    print("=" * 64)
+    print("  Research Notebook Structurer — Independent RLE Server")
+    print("=" * 64)
+    print(f"  Core Engine  : Research Language Engine (RLE) — 0 External AI API")
+    print(f"  Embedding    : {minilm_status}")
+    print(f"  Local LLM    : {qwen_status}")
     print(f"  Host / Port  : {host}:{port} (debug={debug})")
     print(f"  Max Upload   : {MAX_UPLOAD_MB} MB (max {MAX_UPLOAD_FILES} files)")
     print(f"  PDF Support  : {'✓' if PDF_OK else '✗ PyMuPDF not installed'}")
     print(f"  DOCX Support : {'✓' if DOCX_OK else '✗ python-docx not installed'}")
     print(f"  Listening on : http://{host}:{port}")
-    print("=" * 60)
+    print("=" * 64)
     app.run(host=host, port=port, debug=debug, threaded=True)

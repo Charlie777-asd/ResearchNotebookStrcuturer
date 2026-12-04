@@ -618,6 +618,14 @@ test('HTML, CSS & JS static integration checks (restored Experience A hero & ani
   assert.match(wsHtml, /id="toggleAiDockBtn"/);
   assert.match(wsHtml, /id="rtab-ai"/);
   assert.match(wsHtml, /id="rpanel-ai"/);
+  assert.match(wsHtml, /id="dockModeAskBtn"/);
+  assert.match(wsHtml, /id="dockModePlanBtn"/);
+  assert.match(wsHtml, /id="dockModeAgentBtn"/);
+  assert.match(wsHtml, /id="aiAgentPane"/);
+  assert.match(wsHtml, /https:\/\/chatgpt\.com/);
+  assert.match(wsHtml, /https:\/\/gemini\.google\.com/);
+  assert.doesNotMatch(wsHtml, /gemini_byok|Integration Pending|Optional Preview \(Gemini\)/);
+  assert.doesNotMatch(indexHtml, /Optional Gemini|gwOptGeminiBtn|Re-run with Gemini/);
   assert.match(wsHtml, /id="tab-validation"/);
   assert.match(wsHtml, /id="editorRuler"/);
   assert.match(wsHtml, /id="equationModal"/);

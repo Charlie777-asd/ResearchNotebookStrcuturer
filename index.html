@@ -40,7 +40,7 @@
       </div>
 
       <div class="nav-cta">
-        <div class="ws-status" id="apiStatus" role="status" aria-live="polite" title="Native structuring runs offline; Gemini adds optional Smart classification">
+        <div class="ws-status" id="apiStatus" role="status" aria-live="polite" title="Independent Research Language Engine (RLE) runs locally without external AI API keys">
           <div class="ws-status-dot loading" id="statusDot"></div>
           <span id="statusText">Checking…</span>
         </div>
@@ -60,9 +60,9 @@
     <section class="hero" aria-label="Hero section" id="hero">
 
       <div class="hero-content">
-        <div class="hero-badge" role="status" aria-label="Native and AI Structuring Engine">
+        <div class="hero-badge" role="status" aria-label="Independent Research Language Engine">
           <div class="hero-badge-dot" aria-hidden="true"></div>
-          ResearchAI Engine · Native NLP + Optional Gemini
+          Research Language Engine · Local &amp; Offline-Capable
         </div>
 
         <h1 class="hero-title">
@@ -276,9 +276,9 @@
           <div class="feature-desc">Download authentic OOXML DOCX, paginated PDF, RTF, clean Markdown, LaTeX, HTML, and TXT with margins, orientation, and headers.</div>
         </div>
         <div class="feature-card" tabindex="0">
-          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">✨</span></div>
-          <div class="feature-title">Optional Gemini Assist</div>
-          <div class="feature-desc">When configured, enable Smart ID classification or opt-in grammar/clarity preview—always preserving original content as source of truth.</div>
+          <div class="feature-icon-wrap"><span class="feature-icon" aria-hidden="true">🧠</span></div>
+          <div class="feature-title">Independent AI Dock</div>
+          <div class="feature-desc">Ask grounded questions, inspect validation improvement plans, or launch ChatGPT/Gemini Split View without external API keys.</div>
         </div>
       </div>
     </section>
@@ -496,10 +496,7 @@
           <div class="gw-step3-topbar">
             <div id="gwReviewSummary" class="gw-review-summary"></div>
             <div class="gw-engine-controls">
-              <span class="gw-mode-pill" id="gwActiveEngineBadge">Engine: Native NLP (Default · No AI)</span>
-              <button type="button" class="btn btn-secondary btn-xs" id="gwOptGeminiBtn" onclick="runOptionalGeminiClassification()">
-                Re-run with Gemini (Optional)
-              </button>
+              <span class="gw-mode-pill" id="gwActiveEngineBadge">Engine: RLE Semantic Classifier (Default · 0 External AI)</span>
             </div>
           </div>
           <div id="gwMissingBanner" class="gw-missing-banner hidden"></div>
@@ -548,7 +545,7 @@
     let gwSourceFiles = [];
     let gwBlocks = [];
     let gwStructuredResult = null;
-    let gwGeminiReady = false;
+    let gwRleReady = true;
 
     // ── Original Scroll Reveal ──────────────────────────────
     const revealObserver = new IntersectionObserver((entries) => {
@@ -653,15 +650,15 @@
         gwTemplates = gwAllTemplates.filter(t => PREFERRED_FORMAT_IDS.includes(t.id));
         if (!gwTemplates.length) gwTemplates = gwAllTemplates;
         gwSamples = sRes.samples || [];
-        gwGeminiReady = hRes.status === 'ok';
+        gwRleReady = hRes.status === 'ok';
 
         const dot = document.getElementById('statusDot');
         const txt = document.getElementById('statusText');
-        if (gwGeminiReady) {
-          if (dot) dot.className = 'ws-status-dot';
-          if (txt) txt.textContent = `Native + ${hRes.model || 'Gemini'}`;
+        if (dot) dot.className = 'ws-status-dot';
+        if (gwRleReady) {
+          const cap = hRes.capabilities || {};
+          if (txt) txt.textContent = cap.minilm_available ? 'RLE · MiniLM Ready' : 'RLE · Native Ready';
         } else {
-          if (dot) dot.className = 'ws-status-dot';
           if (txt) txt.textContent = 'Native Engine Ready';
         }
 
@@ -943,21 +940,6 @@
       renderStep4Review();
     }
 
-    async function runOptionalGeminiClassification() {
-      if (!gwGeminiReady) {
-        showToast('Gemini API key not configured — Native Engine stays active offline.', 'info');
-        return;
-      }
-      const btn = document.getElementById('gwOptGeminiBtn');
-      if (btn) btn.disabled = true;
-      try {
-        await runStep4Structuring('smart');
-        showToast('Re-classified source block IDs with Gemini (zero text rewritten).', 'success');
-      } finally {
-        if (btn) btn.disabled = false;
-      }
-    }
-
     function renderStep4Review() {
       const res = gwStructuredResult;
       if (!res) return;
@@ -971,7 +953,7 @@
       const missingCount = (res.missing_sections || []).length;
 
       document.getElementById('gwActiveEngineBadge').textContent =
-        res.mode_used === 'smart' ? 'Engine: Gemini Smart Mode (Optional)' : 'Engine: Native NLP (Default · No AI)';
+        res.mode_used === 'manual' ? 'Engine: Manual Assignment' : 'Engine: RLE Semantic Classifier (0 External AI)';
 
       document.getElementById('gwReviewSummary').innerHTML = `
         <strong>${assignedCount}</strong> assigned · <strong>${unassignedCount}</strong> unassigned/ambiguous ·

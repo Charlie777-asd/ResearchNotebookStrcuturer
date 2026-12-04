@@ -537,17 +537,15 @@
         </div>
       </div>
 
-      <!-- Optional Selection Preview Popover -->
-      <div class="ai-popover hidden" id="aiPopover" role="menu" aria-label="Optional review tools">
+      <!-- Selection Assistant Popover -->
+      <div class="ai-popover hidden" id="aiPopover" role="menu" aria-label="RLE selection assistant">
         <div
           style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--col-text-light);padding:4px 10px;">
-          Optional Preview (Gemini)</div>
-        <button class="ai-popover-btn" onclick="APP.aiAction('improve_grammar')" role="menuitem">✅ Check
-          Grammar</button>
-        <button class="ai-popover-btn" onclick="APP.aiAction('improve_clarity')" role="menuitem">💡 Improve
-          Clarity</button>
-        <button class="ai-popover-btn" onclick="APP.aiAction('rewrite_academic')" role="menuitem">✍️ Academic
-          Tone</button>
+          RLE Selection Tools</div>
+        <button class="ai-popover-btn" onclick="APP.aiAction('ask_selection')" role="menuitem">🔍 Ask AI Dock</button>
+        <button class="ai-popover-btn" onclick="APP.aiAction('explain')" role="menuitem">💡 Explain Selection</button>
+        <button class="ai-popover-btn" onclick="APP.aiAction('compress')" role="menuitem">📝 Extractive Summary</button>
+        <button class="ai-popover-btn" onclick="APP.aiAction('detect_missing')" role="menuitem">⚠️ Find Missing Evidence</button>
         <div class="divider" style="margin:4px 0;"></div>
         <button class="ai-popover-btn" onclick="APP.closeAiPopover()" role="menuitem"
           style="color:var(--col-text-light);">✕ Close</button>
@@ -585,13 +583,7 @@
                 <label class="mode-radio-item">
                   <input type="radio" name="structureMode" value="native" checked
                     onchange="APP.setStructuringMode('native')">
-                  <span><strong>Native Engine</strong> <small style="color:var(--col-text-muted);">(Default · No
-                      AI)</small></span>
-                </label>
-                <label class="mode-radio-item">
-                  <input type="radio" name="structureMode" value="smart" onchange="APP.setStructuringMode('smart')">
-                  <span><strong>Gemini Classifier</strong> <small
-                      style="color:var(--col-text-muted);">(Optional)</small></span>
+                  <span><strong>RLE Engine</strong> <small style="color:var(--col-text-muted);">(Default · Local Semantic)</small></span>
                 </label>
                 <label class="mode-radio-item">
                   <input type="radio" name="structureMode" value="manual" onchange="APP.setStructuringMode('manual')">
@@ -757,74 +749,138 @@
           </div>
         </div>
 
-        <!-- Tab 5: Optional Integrated AI Dock (Policy-Compliant Modular Providers) -->
+        <!-- Tab 5: Integrated AI Dock (Ask | Plan | Agent Coming Soon | External AI Workspace) -->
         <div class="ws-right-panel" id="rpanel-ai" role="tabpanel" aria-labelledby="rtab-ai">
           <div class="ai-dock-shell">
             <div class="ai-dock-top">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <span style="font-size:12.5px;font-weight:700;color:var(--col-text);">Optional AI Dock</span>
-                <span id="aiDockStateBadge" class="ai-dock-badge state-not_connected">Not Connected</span>
-              </div>
-
-              <div style="margin-top:8px;">
-                <label class="fmt-label" for="aiDockProviderSelect">Supported Provider</label>
-                <select id="aiDockProviderSelect" class="input" style="font-size:12px;padding:6px 8px;"></select>
-              </div>
-
-              <div id="aiDockStateBanner" class="ai-dock-policy-banner"></div>
-
-              <div id="aiDockKeyConnectRow" class="ai-dock-connect-row hidden">
-                <input type="password" id="aiDockApiKeyInput" class="input"
-                  placeholder="Paste your personal AI Studio key…" autocomplete="off"
-                  style="font-size:12px;padding:6px 8px;" aria-label="Personal Gemini API key">
-                <button type="button" class="btn btn-primary btn-xs" onclick="AI_DOCK.connectAccount()">Connect</button>
-              </div>
-
-              <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap;">
-                <div id="aiDockModelWrap" class="hidden" style="flex:1;min-width:130px;">
-                  <select id="aiDockModelSelect" class="input" style="font-size:11.5px;padding:4px 6px;"
-                    aria-label="Authorized model"></select>
+                <span style="font-size:13px;font-weight:700;color:var(--col-text);">AI Dock</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span id="aiDockStateBadge" class="ai-dock-badge state-connected">RLE Ready</span>
+                  <button type="button" class="btn btn-ghost btn-xs btn-icon" onclick="APP.toggleAiDock(false)"
+                    aria-label="Close AI Dock" title="Close AI Dock">✕</button>
                 </div>
-                <button type="button" id="aiDockDisconnectBtn" class="btn btn-secondary btn-xs hidden"
-                  onclick="AI_DOCK.disconnectAccount()">Disconnect</button>
+              </div>
+
+              <!-- Segmented Mode Selector: Ask | Plan | Agent -->
+              <div class="ai-dock-mode-tabs" role="tablist" aria-label="AI Dock modes">
+                <button type="button" class="ai-dock-mode-btn active" role="tab" aria-selected="true"
+                  data-dock-mode="ask" onclick="AI_DOCK.setMode('ask')" id="dockModeAskBtn">Ask</button>
+                <button type="button" class="ai-dock-mode-btn" role="tab" aria-selected="false"
+                  data-dock-mode="plan" onclick="AI_DOCK.setMode('plan')" id="dockModePlanBtn">Plan</button>
+                <button type="button" class="ai-dock-mode-btn" role="tab" aria-selected="false"
+                  data-dock-mode="agent" onclick="AI_DOCK.setMode('agent')" id="dockModeAgentBtn">Agent</button>
+              </div>
+            </div>
+
+            <!-- ── ASK MODE ── -->
+            <div class="ai-dock-pane active" id="aiAskPane" role="tabpanel" aria-labelledby="dockModeAskBtn">
+              <div class="ai-dock-context-row">
+                <label class="ai-dock-ctx-label" for="aiDockContextScope">Context:</label>
+                <select id="aiDockContextScope" class="input ai-dock-ctx-select"
+                  onchange="AI_DOCK.onScopeChange(this.value)">
+                  <option value="current_document">Current Document</option>
+                  <option value="selected_text">Selected Text</option>
+                  <option value="current_paragraph">Current Paragraph</option>
+                  <option value="current_section">Current Section</option>
+                  <option value="source_documents">Uploaded Source</option>
+                </select>
                 <button type="button" class="btn btn-ghost btn-xs" onclick="AI_DOCK.newConversation()"
-                  title="Clear conversation">New Chat</button>
+                  title="Clear Ask conversation">New Chat</button>
+              </div>
+
+              <div id="aiDockContextNotice" class="ai-dock-context-notice">
+                <span>Grounded in Current Document via RLE</span>
+              </div>
+
+              <div class="ai-dock-suggestions" role="group" aria-label="Suggested document questions">
+                <button type="button" class="ai-attach-chip"
+                  onclick="AI_DOCK.askPreset('What is the main objective of this paper?')">Objective?</button>
+                <button type="button" class="ai-attach-chip"
+                  onclick="AI_DOCK.askPreset('Summarize the main findings and quantitative results')">Summarize findings</button>
+                <button type="button" class="ai-attach-chip"
+                  onclick="AI_DOCK.askPreset('What information or sections are missing?')">Missing sections?</button>
+                <button type="button" class="ai-attach-chip"
+                  onclick="AI_DOCK.askPreset('Explain the methodology in simple terms')">Explain method</button>
+              </div>
+
+              <div id="aiDockMessages" class="ai-dock-messages" role="log" aria-live="polite"
+                aria-label="Ask Mode conversation">
+                <div class="ai-dock-msg ai-dock-msg-system">
+                  <strong>Ask Mode (Document Q&amp;A):</strong> Answers are grounded strictly in your open document and uploaded sources using local RLE retrieval—never external AI APIs.
+                </div>
+              </div>
+
+              <div class="ai-dock-composer">
+                <textarea id="aiDockPromptInput" class="input" rows="2"
+                  placeholder="Ask a question about this document… (Enter to send)"
+                  style="font-size:12px;resize:vertical;"></textarea>
+                <div style="display:flex;gap:6px;margin-top:6px;justify-content:space-between;align-items:center;">
+                  <span style="font-size:10.5px;color:var(--col-text-light);">Ctrl+Z undoes any insert</span>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" id="aiDockStopBtn" class="btn btn-secondary btn-xs hidden"
+                      onclick="AI_DOCK.stopGeneration()">Stop</button>
+                    <button type="button" id="aiDockSendBtn" class="btn btn-primary btn-xs"
+                      onclick="AI_DOCK.sendPrompt()">Ask →</button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="ai-dock-attach-bar" role="group" aria-label="Attach explicit document context">
-              <span
-                style="font-size:10.5px;font-weight:700;color:var(--col-text-light);text-transform:uppercase;">Attach:</span>
-              <button type="button" class="ai-attach-chip"
-                onclick="AI_DOCK.attachContext('selection')">Selection</button>
-              <button type="button" class="ai-attach-chip"
-                onclick="AI_DOCK.attachContext('paragraph')">Paragraph</button>
-              <button type="button" class="ai-attach-chip" onclick="AI_DOCK.attachContext('section')">Section</button>
-              <button type="button" class="ai-attach-chip" onclick="AI_DOCK.attachContext('document')">Full Doc</button>
-            </div>
-
-            <div id="aiDockContextNotice" class="ai-dock-context-notice">
-              <span>No document text attached (prompt only).</span>
-            </div>
-
-            <div id="aiDockMessages" class="ai-dock-messages" role="log" aria-live="polite"
-              aria-label="AI conversation messages">
-              <div class="ai-dock-msg ai-dock-msg-system">
-                <strong>AI is completely optional.</strong> Native structuring, editing, templates, and PDF/DOCX exports
-                work offline. Connect your own eligible account above only if you want drafting suggestions.
+            <!-- ── PLAN MODE ── -->
+            <div class="ai-dock-pane hidden" id="aiPlanPane" role="tabpanel" aria-labelledby="dockModePlanBtn">
+              <div class="ai-dock-plan-header">
+                <div>
+                  <div style="font-size:12px;font-weight:700;color:var(--col-text);">Document Improvement Plan</div>
+                  <div id="aiPlanStats" style="font-size:11px;color:var(--col-text-muted);">Audits missing sections, hierarchy, citations &amp; placeholders</div>
+                </div>
+                <button type="button" class="btn btn-primary btn-xs" id="aiPlanGenerateBtn"
+                  onclick="AI_DOCK.generatePlan()">Generate Plan</button>
+              </div>
+              <div id="aiPlanList" class="ai-dock-plan-list" role="region" aria-live="polite"
+                aria-label="Categorized document improvement checklist">
+                <div class="ai-dock-msg ai-dock-msg-system">
+                  Click <strong>Generate Plan</strong> to inspect missing template sections, citation/reference gaps, heading hierarchy, and formatting checks across your document.
+                </div>
               </div>
             </div>
 
-            <div class="ai-dock-composer">
-              <textarea id="aiDockPromptInput" class="input" rows="2"
-                placeholder="Connect an eligible account above to chat…"
-                style="font-size:12px;resize:vertical;"></textarea>
-              <div style="display:flex;gap:6px;margin-top:6px;justify-content:flex-end;">
-                <button type="button" id="aiDockStopBtn" class="btn btn-secondary btn-xs hidden"
-                  onclick="AI_DOCK.stopGeneration()">Stop</button>
-                <button type="button" id="aiDockSendBtn" class="btn btn-primary btn-xs" onclick="AI_DOCK.sendPrompt()"
-                  disabled>Send →</button>
+            <!-- ── AGENT MODE (COMING SOON) ── -->
+            <div class="ai-dock-pane hidden" id="aiAgentPane" role="tabpanel" aria-labelledby="dockModeAgentBtn">
+              <div class="ai-dock-agent-card">
+                <span class="ai-dock-coming-pill">Coming Soon</span>
+                <h3 style="margin:8px 0 6px;font-size:14px;font-weight:700;color:var(--col-text);">Document Agent</h3>
+                <p style="font-size:12px;line-height:1.55;color:var(--col-text-2);margin:0 0 10px;">
+                  Autonomous multi-step document editing workflows are under active design. Every proposed document edit will require explicit side-by-side user approval before execution.
+                </p>
+                <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--col-text-light);margin-bottom:6px;">
+                  Planned Capabilities
+                </div>
+                <ul class="ai-dock-agent-list">
+                  <li>Section-by-section academic structural alignment</li>
+                  <li>Missing reference, figure, and caption audit</li>
+                  <li>Supervised multi-section revision with diff review</li>
+                  <li>Journal formatting and citation compliance verification</li>
+                </ul>
               </div>
+            </div>
+
+            <!-- ── EXTERNAL AI WORKSPACE FOOTER ── -->
+            <div class="ai-dock-external-footer" role="region" aria-label="External AI Workspace links">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                <span style="font-size:11px;font-weight:700;color:var(--col-text);">External AI Workspace</span>
+                <button type="button" class="btn btn-ghost btn-xs" style="font-size:10.5px;padding:2px 6px;"
+                  onclick="AI_DOCK.copyDocExcerpt()" title="Copy current document excerpt to clipboard for Split View">Copy Excerpt</button>
+              </div>
+              <div class="ai-dock-ext-buttons">
+                <a href="https://chatgpt.com" target="_blank" rel="noopener noreferrer"
+                  class="btn btn-secondary btn-xs ai-dock-ext-link">Open ChatGPT ↗</a>
+                <a href="https://gemini.google.com" target="_blank" rel="noopener noreferrer"
+                  class="btn btn-secondary btn-xs ai-dock-ext-link">Open Gemini ↗</a>
+              </div>
+              <p class="ai-dock-ext-note">
+                Opens the official AI web workspace in a new browser tab. Use browser Split View side-by-side to copy and paste content manually. No API credits or server credentials are stored.
+              </p>
             </div>
           </div>
         </div>
@@ -914,24 +970,30 @@
   <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal" style="max-width:460px;width:94%;">
       <div class="modal-header">
-        <h2 class="modal-title" id="settingsModalTitle">Structuring Engine &amp; Gemini Status</h2>
+        <h2 class="modal-title" id="settingsModalTitle">Research Language Engine (RLE) &amp; Models</h2>
         <button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('settingsModal')"
           aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="font-size:13px;line-height:1.6;">
         <div
           style="padding:12px;background:var(--col-gold-soft);border:1px solid var(--col-gold-border);border-radius:var(--radius-sm);margin-bottom:12px;">
-          <strong>Native Engine (Default):</strong> Always active locally without any external AI or API key.
+          <strong>Native RLE Core:</strong> Document extraction, structuring, validation, Ask retrieval, and Plan generation run locally with zero external API keys.
         </div>
         <div style="padding:12px;border:1px solid var(--col-border);border-radius:var(--radius-sm);">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <strong>Optional Gemini API</strong>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong>Local Model &amp; Memory Status</strong>
             <div class="ws-status" role="status" aria-live="polite">
               <div class="ws-status-dot loading" id="wsStatusDot"></div>
               <span id="wsStatusText">Checking…</span>
             </div>
           </div>
-          <button class="btn btn-secondary btn-xs" onclick="APP.checkHealth()">Refresh Status</button>
+          <div id="rleModelDetails" style="font-size:12px;color:var(--col-text-2);margin-bottom:10px;">
+            MiniLM INT8 ONNX &amp; Qwen2.5-0.5B Q4_K_M managed sequentially for low-RAM safety.
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-xs" onclick="APP.checkHealth()">Refresh Status</button>
+            <button class="btn btn-ghost btn-xs" onclick="AI_DOCK.unloadModels()">Unload Loaded Models</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1134,8 +1196,7 @@
           <code>Ctrl+\</code> Outline.</p>
         <p style="margin-top:8px;"><strong>Clipboard Paste:</strong> Browsers gate script clipboard access; press
           <code>Ctrl+V</code> directly in the editor if prompted.</p>
-        <p style="margin-top:8px;"><strong>Native Structuring Engine:</strong> Runs locally without Gemini API; optional
-          Gemini mode only maps block IDs and never fabricates text.</p>
+        <p style="margin-top:8px;"><strong>Research Language Engine (RLE):</strong> Runs locally with semantic embeddings and deterministic rules—never rewriting or fabricating research facts.</p>
       </div>
       <div class="modal-footer"><button class="btn btn-primary" onclick="APP.closeModal('helpModal')">Got it</button>
       </div>

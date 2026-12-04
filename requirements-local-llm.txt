@@ -1,0 +1,3 @@
+# Optional CPU-only GGUF Inference Runtime for Bounded Ask / Plan Refinement
+# Install with: pip install --only-binary=:all: --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.38
+llama-cpp-python==0.3.38

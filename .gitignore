@@ -38,3 +38,9 @@ Thumbs.db
 # ── Logs / temp ──────────────────────────────────────────────────────────────
 *.log
 *.tmp
+
+# ── Local Model Weights & RLE Caches (Never commit) ─────────────────────────
+models/
+*.onnx
+*.gguf
+.rle_cache/

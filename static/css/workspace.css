@@ -1408,7 +1408,7 @@ body {
   color: #785A28;
 }
 
-/* ── Optional Integrated AI Dock ────────────────────────────── */
+/* ── Integrated AI Dock (Ask | Plan | Agent | External Workspace) ──────── */
 .ai-dock-shell {
   display: flex;
   flex-direction: column;
@@ -1419,7 +1419,83 @@ body {
 }
 
 .ai-dock-top {
-  padding: 12px 14px;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--col-border);
+  background: #FAFBFD;
+  flex-shrink: 0;
+}
+
+.ai-dock-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+  padding: 3px;
+  background: var(--col-bg);
+  border: 1px solid var(--col-border);
+  border-radius: var(--radius-sm);
+}
+
+.ai-dock-mode-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--col-text-2);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ai-dock-mode-btn.active {
+  background: #FFFFFF;
+  color: var(--col-primary);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.ai-dock-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ai-dock-pane.hidden {
+  display: none;
+}
+
+.ai-dock-context-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--col-border);
+  background: #FFFFFF;
+  flex-shrink: 0;
+}
+
+.ai-dock-ctx-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--col-text-muted);
+  white-space: nowrap;
+}
+
+.ai-dock-ctx-select {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  padding: 4px 6px;
+}
+
+.ai-dock-suggestions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--col-border);
   background: #FAFBFD;
   flex-shrink: 0;
@@ -1441,56 +1517,13 @@ body {
   color: #065F46;
 }
 
-.ai-dock-badge.state-integration_pending_approval,
-.ai-dock-badge.state-provider_unavailable,
-.ai-dock-badge.state-usage_limit_reached {
-  background: var(--col-gold-soft);
-  border-color: var(--col-gold-border);
-  color: #785A28;
-}
-
-.ai-dock-badge.state-auth_expired,
-.ai-dock-badge.state-connection_error {
-  background: rgba(239, 68, 68, 0.1);
-  border-color: rgba(239, 68, 68, 0.3);
-  color: var(--col-danger);
-}
-
-.ai-dock-policy-banner {
-  margin-top: 8px;
-  padding: 8px 10px;
-  background: var(--col-bg-2);
-  border-left: 3px solid var(--col-gold);
-  border-radius: var(--radius-xs);
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--col-text-2);
-}
-
-.ai-dock-connect-row {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.ai-dock-attach-bar {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  padding: 7px 14px;
-  border-bottom: 1px solid var(--col-border);
-  background: #FFFFFF;
-  flex-shrink: 0;
-}
-
 .ai-attach-chip {
   font-size: 11px;
   font-weight: 600;
   padding: 3px 8px;
   border-radius: var(--radius-full);
   border: 1px solid var(--col-border);
-  background: var(--col-bg);
+  background: #FFFFFF;
   color: var(--col-text-2);
   cursor: pointer;
 }
@@ -1505,7 +1538,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 6px 14px;
+  padding: 5px 12px;
   background: var(--col-gold-soft);
   border-bottom: 1px solid var(--col-gold-border);
   font-size: 11px;
@@ -1517,7 +1550,7 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1553,6 +1586,28 @@ body {
   color: var(--col-text);
 }
 
+.ai-dock-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.ai-dock-cite-chip {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--col-primary);
+  cursor: pointer;
+}
+
+.ai-dock-cite-chip:hover {
+  background: rgba(37, 99, 235, 0.16);
+}
+
 .ai-dock-approval-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1563,10 +1618,128 @@ body {
 }
 
 .ai-dock-composer {
-  padding: 10px 14px;
+  padding: 10px 12px;
   border-top: 1px solid var(--col-border);
   background: #FAFBFD;
   flex-shrink: 0;
+}
+
+/* ── Plan Mode Styles ── */
+.ai-dock-plan-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--col-border);
+  background: #FFFFFF;
+  flex-shrink: 0;
+}
+
+.ai-dock-plan-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-plan-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--col-text-muted);
+  margin: 4px 0 4px;
+}
+
+.ai-plan-card {
+  padding: 9px 10px;
+  border: 1px solid var(--col-border);
+  border-left: 3px solid var(--col-primary);
+  border-radius: var(--radius-sm);
+  background: #FFFFFF;
+  font-size: 12px;
+}
+
+.ai-plan-card.severity-error {
+  border-left-color: var(--col-danger);
+}
+
+.ai-plan-card.severity-warning {
+  border-left-color: #D97706;
+}
+
+.ai-plan-card.reviewed {
+  opacity: 0.65;
+  background: #F8FAFC;
+}
+
+.ai-plan-actions {
+  display: flex;
+  gap: 5px;
+  margin-top: 7px;
+  flex-wrap: wrap;
+}
+
+/* ── Agent Mode Coming Soon Card ── */
+.ai-dock-agent-card {
+  margin: 14px;
+  padding: 16px;
+  border: 1px solid var(--col-gold-border);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, #FFFDF7 0%, #FFFFFF 100%);
+}
+
+.ai-dock-coming-pill {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  background: var(--col-gold-soft);
+  border: 1px solid var(--col-gold-border);
+  color: #785A28;
+}
+
+.ai-dock-agent-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--col-text-2);
+}
+
+/* ── External AI Workspace Footer ── */
+.ai-dock-external-footer {
+  padding: 9px 12px;
+  border-top: 1px solid var(--col-border);
+  background: #FAFBFD;
+  flex-shrink: 0;
+}
+
+.ai-dock-ext-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ai-dock-ext-link {
+  text-align: center;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-dock-ext-note {
+  margin: 5px 0 0;
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: var(--col-text-light);
 }
 
 /* ── Validation Report Cards ────────────────────────────────── */
