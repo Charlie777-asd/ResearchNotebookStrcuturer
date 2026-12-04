@@ -1,0 +1,19 @@
+[DEMONSTRATION SAMPLE DATA — Comparative Evaluation of QUIC vs TCP TLS 1.3 Under Packet Loss]
+
+Abstract: This study evaluates QUIC 0-RTT transport against TCP BBR+TLS 1.3 over emulated high-latency WAN links experiencing 0.5% to 3.0% packet loss.
+
+Keywords: QUIC, TCP BBR, handshake latency, head-of-line blocking, transport protocols.
+
+1. Introduction: Modern mobile web traffic suffers frequent connection migrations and tail packet loss where traditional TCP streams incur costly handshake and head-of-line delays [1].
+
+3. System Design: Our testbed connects an Nginx 1.25 origin and aioquic benchmark client across a Linux tc-netem WAN emulator configuring 65 ms RTT and stochastic Gilbert-Elliott loss.
+
+4. Evaluation & Results:
+| Loss Rate | TCP TTFB (ms) | QUIC TTFB (ms) | Throughput Gain |
+|---|---|---|---|
+| 0.5% | 194 ms | 112 ms | +18.2% |
+| 2.0% | 342 ms | 158 ms | +34.5% |
+
+6. Conclusion: In conclusion, UDP-based multiplexed streams reduce tail completion latency under moderate wireless loss compared to single-stream TCP.
+
+[1] J. Iyengar and M. Thomson, 'QUIC: A UDP-Based Multiplexed and Secure Transport,' RFC 9000, IETF, 2021.

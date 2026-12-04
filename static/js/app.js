@@ -110,6 +110,7 @@ const APP = (() => {
     if (window.UPLOAD) UPLOAD.init();
     if (window.VERSIONS) VERSIONS.init();
     if (window.TREE) TREE.renderDefault();
+    if (window.AI_DOCK) AI_DOCK.init();
 
     closeMobilePanels();
     bindWorkspaceEvents();
@@ -282,6 +283,39 @@ const APP = (() => {
         }
       });
     }
+
+    // Preserve text selection before toolbar dropdowns/menus/dock buttons steal focus
+    document.querySelector('.ws-top-chrome')?.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button, select, .menu-trigger')) {
+        if (window.EDITOR && EDITOR.saveSelection) EDITOR.saveSelection();
+      }
+    });
+    document.querySelector('.editor-toolbar')?.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button, select, label')) {
+        if (window.EDITOR && EDITOR.saveSelection) EDITOR.saveSelection();
+      }
+    });
+
+    // Right sidebar drag resizing within safe desktop bounds (300px .. 440px)
+    const resizeHandle = document.getElementById('rightResizeHandle');
+    if (resizeHandle) {
+      resizeHandle.addEventListener('mousedown', (e) => {
+        if (window.innerWidth <= 768) return;
+        e.preventDefault();
+        resizeHandle.classList.add('active');
+        const onMove = (ev) => {
+          const w = Math.max(300, Math.min(440, window.innerWidth - ev.clientX));
+          document.documentElement.style.setProperty('--ws-right-width', `${w}px`);
+        };
+        const onUp = () => {
+          resizeHandle.classList.remove('active');
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+    }
   }
 
   function openSourcesAndStructure({ focusUpload = false } = {}) {
@@ -380,6 +414,92 @@ const APP = (() => {
     const isCollapsedNow = shell.classList.toggle(cls);
     const btnId = side === 'left' ? 'toggleLeftSidebarBtn' : 'toggleRightSidebarBtn';
     document.getElementById(btnId)?.setAttribute('aria-expanded', String(!isCollapsedNow));
+  }
+
+  function toggleAiDock(forceOpen = null) {
+    if (window.innerWidth <= 768) {
+      switchRightTab(document.getElementById('rtab-ai'));
+      toggleMobilePanel('right', forceOpen === true ? true : null);
+      return;
+    }
+    const shell = document.getElementById('workspaceShell');
+    const aiPanel = document.getElementById('rpanel-ai');
+    const isCurrentlyOpenOnAi = shell && !shell.classList.contains('right-collapsed') && aiPanel?.classList.contains('active');
+    const shouldOpen = forceOpen !== null ? forceOpen : !isCurrentlyOpenOnAi;
+    if (shouldOpen) {
+      switchRightTab(document.getElementById('rtab-ai'));
+      expandSidebar('right', true);
+    } else {
+      expandSidebar('right', false);
+    }
+    document.getElementById('toggleAiDockBtn')?.setAttribute('aria-expanded', String(shouldOpen));
+  }
+
+  function toggleRuler() {
+    const ruler = document.getElementById('editorRuler');
+    if (!ruler) return;
+    const hiddenNow = ruler.classList.toggle('hidden');
+    showToast(hiddenNow ? 'Ruler hidden' : 'Page ruler enabled', 'info');
+  }
+
+  function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    } catch {
+      showToast('Fullscreen unavailable in current browser frame', 'info');
+    }
+  }
+
+  async function runDocumentValidation() {
+    closeMenus();
+    const html = window.EDITOR ? EDITOR.getCleanHTML() : '';
+    try {
+      const resp = await fetch('/api/validate-document', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          template_id: getActiveTemplateId(),
+          blocks: currentBlocks,
+          assignments: currentAssignments,
+          unassigned_ids: currentUnassignedIds,
+          html,
+        }),
+      });
+      const report = await resp.json();
+      renderValidationReport(report);
+      if (window.innerWidth <= 768) toggleMobilePanel('left', true);
+      switchLeftTab(document.getElementById('tab-validation'));
+      showToast(`Validation complete: ${report.summary?.warning_count || 0} warning(s)`, 'info');
+    } catch (err) {
+      showToast('Validation failed: ' + err.message, 'error');
+    }
+  }
+
+  function renderValidationReport(report) {
+    const box = document.getElementById('validationReportBox');
+    if (!box || !report) return;
+    const issues = report.issues || [];
+    const checks = report.checks || [];
+    const warns = report.summary?.warning_count || 0;
+    const summaryBg = warns === 0 ? 'rgba(16,185,129,0.12)' : 'var(--col-gold-soft)';
+    const summaryColor = warns === 0 ? '#065F46' : '#785A28';
+
+    box.innerHTML = `
+      <div class="val-summary-pill" style="background:${summaryBg};color:${summaryColor};">
+        ${warns === 0 ? '✓ No structural warnings detected' : `⚠ ${warns} structural warning(s) found`}
+      </div>
+      ${issues.map(i => `
+        <div class="val-issue-card">
+          <div style="font-weight:700;color:var(--col-text);font-size:11.5px;">${escapeHtml(i.message)}</div>
+          ${i.action ? `<div style="font-size:11px;color:var(--col-text-muted);margin-top:3px;">${escapeHtml(i.action)}</div>` : ''}
+        </div>
+      `).join('')}
+      ${checks.map(c => `<div class="val-check-item">✓ ${escapeHtml(c.message)}</div>`).join('')}
+    `;
   }
 
   function printDocument() {
@@ -1025,6 +1145,7 @@ const APP = (() => {
 
     renderMissingSections(currentMissingSections);
     renderMappingPanel();
+    if (res.validation) renderValidationReport(res.validation);
     updateReferencesPanel((res.references || []).join('\n') || (EDITOR ? EDITOR.getText() : ''));
     if (window.VERSIONS) VERSIONS.autosave();
     syncActionButtons(true);
@@ -1515,6 +1636,11 @@ const APP = (() => {
     toggleToolbarOverflow,
     closeToolbarOverflow,
     toggleSidebar,
+    toggleAiDock,
+    toggleRuler,
+    toggleFullscreen,
+    runDocumentValidation,
+    renderValidationReport,
     printDocument,
     togglePrintPreview,
     openExportModal,

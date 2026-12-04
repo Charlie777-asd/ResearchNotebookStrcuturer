@@ -7,6 +7,7 @@
 .home-page {
   background: var(--col-bg);
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 /* ── Background Canvas ──────────────────────────────────────── */
@@ -28,6 +29,8 @@
   padding: 0 var(--space-6);
   position: relative;
   z-index: 1;
+  min-width: 0;
+  overflow-x: clip;
 }
 
 /* ── Navbar ─────────────────────────────────────────────────── */
@@ -146,6 +149,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hero-badge {
@@ -194,7 +199,9 @@
 .hero-typing-line {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 2px;
+  max-width: 100%;
 }
 
 .typing-cursor {
@@ -1114,14 +1121,25 @@
 }
 
 @media (max-width: 640px) {
+  .site-nav { padding: 10px 12px; }
+  .nav-inner { padding: 6px 10px; gap: 6px; }
   .nav-links { display: none; }
-  .hero-title { font-size: 2.5rem; }
+  .nav-cta #apiStatus { display: none; }
+  .nav-cta .btn { padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+  .home-main { padding: 0 16px; }
+  .hero { padding-top: 86px; gap: var(--space-8); }
+  .hero-badge { max-width: 100%; font-size: 11px; padding: 5px 10px; }
+  .hero-title { font-size: 2.05rem; overflow-wrap: anywhere; }
+  .hero-stats { flex-wrap: wrap; gap: 14px; }
+  .hero-stat-divider { display: none; }
   .features-grid { grid-template-columns: 1fr; }
   .templates-grid { grid-template-columns: 1fr; }
-  .stats-strip { grid-template-columns: repeat(2, 1fr); }
+  .stats-strip { grid-template-columns: repeat(2, 1fr); gap: 12px; }
   .projects-grid { grid-template-columns: 1fr; }
-  .hero-actions { flex-direction: column; align-items: flex-start; }
-  .upload-banner { padding: var(--space-8); }
+  .hero-actions { flex-direction: column; align-items: stretch; width: 100%; }
+  .hero-actions .btn { width: 100%; justify-content: center; }
+  .upload-banner { padding: var(--space-6); }
+  .upload-banner-actions { flex-wrap: wrap; width: 100%; justify-content: center; }
 }
 
 /* ── Built-In Demonstration Examples Grid ───────────────────── */

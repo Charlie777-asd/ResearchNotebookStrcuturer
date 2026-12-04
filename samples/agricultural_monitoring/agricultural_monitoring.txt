@@ -1,0 +1,13 @@
+[DEMONSTRATION SAMPLE DATA — Precision Soil Moisture and NPK Drip Irrigation Monitoring]
+
+=== agri_objectives_design.txt ===
+
+Objectives & Scope: Specific deliverables include autonomous soil volumetric water content logging every 10 minutes, automated solenoid valve actuation below 22% VWC, and fertilizer runoff minimization across four raised greenhouse beds.
+
+Methodology: Capacitive soil moisture probes and RS-485 NPK probes interface with a solar-powered STM32 node running PID irrigation scheduling.
+
+=== agri_field_trials.txt ===
+
+Results: Over an 8-week tomato trial across 40 plants, closed-loop drip actuation lowered irrigation water usage by 31.5% while increasing marketable fruit mass by 11.2%.
+
+Conclusion & Future Work: In conclusion, low-cost capacitive probe feedback improves water productivity cleanly without salinity buildup.

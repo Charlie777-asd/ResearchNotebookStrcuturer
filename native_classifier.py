@@ -246,9 +246,19 @@ CANONICAL_PROFILES: dict[str, dict] = {
         "prototype": "Appendix containing supplementary proofs, configuration schemas, and raw logs.",
     },
     "case_context": {
-        "heading_aliases": ["case background", "context", "organization", "case overview"],
-        "keywords": ["organization", "site", "municipality", "hospital", "enterprise", "stakeholder"],
-        "prototype": "Case study background describing the target organization, context, and field site.",
+        "heading_aliases": ["case background", "background & context", "context", "organization", "case overview"],
+        "keywords": ["organization", "site", "municipality", "hospital", "enterprise", "stakeholder", "legacy system", "baseline conditions"],
+        "prototype": "Case study background describing the target organization, baseline infrastructure, context, and field site.",
+    },
+    "problem_statement": {
+        "heading_aliases": ["problem statement", "research gap", "problem formulation", "core challenge"],
+        "keywords": ["problem statement", "bottleneck", "core challenge", "diagnostic indicator", "failure mode", "pain point", "gaps remain"],
+        "prototype": "Problem statement defining the core challenge, research gap, failure modes, and operational constraints.",
+    },
+    "title_meta": {
+        "heading_aliases": ["title", "authors", "affiliations", "author information"],
+        "keywords": ["department of", "university of", "corresponding author", "affiliation", "orcid"],
+        "prototype": "Manuscript title, author names, institutional affiliations, and correspondence metadata.",
     },
 }
 
@@ -370,10 +380,13 @@ def _resolve_section_roles(section: dict) -> list[str]:
 
     combined = f"{sid.replace('_', ' ')} {lbl}".strip()
     role_cues = [
+        ("title_meta", ["title", "author", "affiliation"]),
         ("abstract", ["abstract", "summary"]),
         ("executive_summary", ["executive summary"]),
         ("keywords", ["keyword", "index term"]),
-        ("introduction", ["introduction", "background", "motivation", "problem", "hypothesis"]),
+        ("problem_statement", ["problem statement", "problem formulation"]),
+        ("case_context", ["background", "case", "organization", "context"]),
+        ("introduction", ["introduction", "motivation", "hypothesis"]),
         ("objectives", ["objective", "scope", "requirement", "deliverable"]),
         ("search_strategy", ["search", "inclusion", "screening", "selection"]),
         ("taxonomy", ["taxonomy", "categor", "classif", "thematic", "synthesis"]),
@@ -387,7 +400,6 @@ def _resolve_section_roles(section: dict) -> list[str]:
         ("acknowledgements", ["acknowledg"]),
         ("references", ["reference", "bibliography", "cited"]),
         ("appendix", ["appendix", "supplement"]),
-        ("case_context", ["case", "organization", "context"]),
     ]
     for role, cues in role_cues:
         if any(c in combined for c in cues) and role not in roles:
@@ -476,7 +488,7 @@ def _score_sentence_patterns(text: str, roles: list[str]) -> float:
 
     # Pattern 3: Quantitative measurement / metric / markdown table pattern -> results / setup
     quant_hits = len(re.findall(
-        r"\b\d+(?:\.\d+)?\s*(?:%|mg/min|mg/l|ppm|ntu|ms|s|hz|khz|mb|gb|c|degrees|samples|participants|trials|Accuracy|F1)\b",
+        r"\b\d+(?:\.\d+)?\s*(?:%|mg/min|mg/l|ppm|ntu|ms|s|m|km|cm|mm|min|minutes|hours|days|weeks|events|hz|khz|mb|gb|kw|kwh|mwh|c|degrees|samples|participants|trials|Accuracy|F1|recall|precision)\b",
         text,
         flags=re.IGNORECASE,
     ))
@@ -494,10 +506,12 @@ def _score_sentence_patterns(text: str, roles: list[str]) -> float:
     if "keywords" in roles and (lower.startswith("keywords:") or lower.startswith("index terms:")):
         score = max(score, 0.98)
 
-    # Pattern 6: Sentence openers & methodology/discussion/abstract academic framing
+    # Pattern 6: Sentence openers & academic framing (general domain cues)
+    if "introduction" in roles and re.match(r"^(in recent years|historically|with the rapid growth|growing demand|legacy|traditional)\b", lower):
+        score = max(score, 0.72)
     if "discussion" in roles and re.match(r"^(limitations|threats to validity|these findings suggest|one limitation)\b", lower):
         score = max(score, 0.88)
-    if "methodology" in roles and re.match(r"^(we (?:extracted|collected|trained|designed|prepared|calibrated|constructed)|the pipeline)\b", lower):
+    if "methodology" in roles and re.match(r"^(we (?:extracted|collected|trained|designed|prepared|calibrated|constructed|installed|deployed|mounted|instrumented|implemented|configured)|the pipeline)\b", lower):
         score = max(score, 0.78)
     if "abstract" in roles and re.match(r"^(in this (?:study|paper|work)|this (?:paper|study|report) (?:presents|investigates|proposes))\b", lower):
         score = max(score, 0.82)
@@ -683,13 +697,198 @@ def classify_source_blocks_native(
         accounted_set.update(sec_bids)
     all_accounted = (accounted_set == {b["id"] for b in blocks})
 
+    duplicates = detect_duplicate_blocks(blocks)
+
     return {
         "block_map": block_map,
         "assignments": assignments,
         "unassigned_ids": unassigned_ids,
         "ambiguous_ids": ambiguous_ids,
-        "duplicates": [],
+        "duplicates": duplicates,
         "batch_count": 1,
         "mode_used": "native",
         "all_blocks_accounted": all_accounted,
+    }
+
+
+def detect_duplicate_blocks(blocks: list[dict], similarity_threshold: float = 0.88) -> list[dict]:
+    """
+    Deterministically detect exact and near-duplicate source blocks without removing them.
+    Users review flagged pairs and decide whether to keep or remove.
+    """
+    duplicates: list[dict] = []
+    seen_exact: dict[str, str] = {}
+    token_sets: list[tuple[str, set[str], str]] = []
+
+    for blk in blocks:
+        bid = str(blk.get("id") or "")
+        text = str(blk.get("text") or "").strip()
+        if not bid or not text:
+            continue
+        norm = re.sub(r"\s+", " ", text.lower())
+        if len(norm) >= 24 and norm in seen_exact:
+            duplicates.append({
+                "block_id": bid,
+                "duplicate_of": seen_exact[norm],
+                "kind": "exact",
+                "similarity": 1.0,
+                "text_preview": text[:160],
+            })
+            continue
+        if len(norm) >= 24:
+            seen_exact[norm] = bid
+
+        tokens = set(re.findall(r"[a-z0-9]+", norm))
+        if len(tokens) >= 8:
+            matched_id = None
+            best_sim = 0.0
+            for prev_id, prev_toks, _ in token_sets:
+                inter = len(tokens & prev_toks)
+                union = len(tokens | prev_toks) or 1
+                sim = inter / union
+                if sim >= similarity_threshold and sim > best_sim:
+                    best_sim = sim
+                    matched_id = prev_id
+            if matched_id:
+                duplicates.append({
+                    "block_id": bid,
+                    "duplicate_of": matched_id,
+                    "kind": "near_duplicate",
+                    "similarity": round(best_sim, 2),
+                    "text_preview": text[:160],
+                })
+            token_sets.append((bid, tokens, text))
+    return duplicates
+
+
+def validate_structured_document(
+    template: dict,
+    blocks: list[dict] | None = None,
+    mapping_result: dict | None = None,
+    html_content: str = "",
+) -> dict:
+    """
+    Native deterministic validation engine checking structural completeness,
+    heading hierarchy, duplicate content, unassigned blocks, reference consistency,
+    and source content preservation without calling external AI.
+    """
+    issues: list[dict] = []
+    checks: list[dict] = []
+    blocks = blocks or []
+    mapping_result = mapping_result or {}
+    assignments = mapping_result.get("assignments") or {}
+    unassigned_ids = mapping_result.get("unassigned_ids") or []
+    ambiguous_ids = mapping_result.get("ambiguous_ids") or []
+    duplicates = mapping_result.get("duplicates") if mapping_result.get("duplicates") is not None else detect_duplicate_blocks(blocks)
+
+    sections = template.get("sections", [])
+    block_lookup = {str(b.get("id")): b for b in blocks if b.get("id")}
+
+    # 1. Missing required vs empty optional sections
+    missing_req = []
+    empty_opt = []
+    for sec in sections:
+        sid = sec.get("id", "")
+        has_content = bool(assignments.get(sid))
+        if not has_content:
+            if sec.get("required"):
+                missing_req.append(sec.get("label", sid))
+            else:
+                empty_opt.append(sec.get("label", sid))
+
+    if missing_req:
+        issues.append({
+            "severity": "warning",
+            "code": "missing_required_sections",
+            "message": f"Missing required template section(s): {', '.join(missing_req)}.",
+            "action": "Assign extracted blocks or author these sections in the editor.",
+        })
+    else:
+        checks.append({"code": "required_sections", "status": "pass", "message": "All required template sections contain content."})
+
+    if empty_opt:
+        issues.append({
+            "severity": "info",
+            "code": "empty_optional_sections",
+            "message": f"Empty optional section(s): {', '.join(empty_opt)}.",
+            "action": "Remove unused optional headings or add content if needed.",
+        })
+
+    # 2. Unassigned / Ambiguous content
+    if unassigned_ids:
+        issues.append({
+            "severity": "warning",
+            "code": "unassigned_blocks",
+            "message": f"{len(unassigned_ids)} source block(s) ({len(ambiguous_ids)} ambiguous) require manual review.",
+            "action": "Inspect the Unassigned panel in Mapping and assign to the appropriate section.",
+        })
+    else:
+        checks.append({"code": "block_assignment", "status": "pass", "message": "Every source block was cleanly routed."})
+
+    # 3. Duplicate content check
+    if duplicates:
+        issues.append({
+            "severity": "warning",
+            "code": "duplicate_blocks",
+            "message": f"Detected {len(duplicates)} duplicate or multi-mapped block(s).",
+            "action": "Review duplicates manually; the native engine never discards source text silently.",
+        })
+
+    # 4. Heading hierarchy check in HTML
+    heading_levels = [int(lvl) for lvl in re.findall(r"<h([1-6])\b", html_content or "", re.IGNORECASE)]
+    hierarchy_gaps = []
+    for i in range(1, len(heading_levels)):
+        if heading_levels[i] - heading_levels[i - 1] > 1:
+            hierarchy_gaps.append(f"H{heading_levels[i - 1]} -> H{heading_levels[i]}")
+    if hierarchy_gaps:
+        issues.append({
+            "severity": "warning",
+            "code": "heading_hierarchy",
+            "message": f"Skipped heading level transition(s): {', '.join(hierarchy_gaps[:4])}.",
+            "action": "Adjust skipped heading levels in Format/Styles to maintain clean TOC hierarchy.",
+        })
+    elif heading_levels:
+        checks.append({"code": "heading_hierarchy", "status": "pass", "message": "Heading hierarchy is consistent."})
+
+    # 5. References completeness check
+    plain_text = re.sub(r"<[^>]+>", " ", html_content or "")
+    if not plain_text.strip() and blocks:
+        plain_text = "\n".join(str(b.get("text") or "") for b in blocks)
+    has_inline_cites = bool(re.search(r"\[\d+(?:,\s*\d+)*\]|\([A-Z][a-zA-Z\-]+(?:\s+et\s+al\.)?,\s*(?:19|20)\d{2}\)", plain_text))
+    ref_bids = assignments.get("references", [])
+    has_refs_section = bool(ref_bids) or bool(re.search(r"<h2[^>]*>[^<]*(?:reference|bibliography)[^<]*</h2>", html_content or "", re.IGNORECASE) and not re.search(r"data-missing-section=\"references\"", html_content or ""))
+    if has_inline_cites and not has_refs_section:
+        issues.append({
+            "severity": "warning",
+            "code": "incomplete_references",
+            "message": "In-text citations detected, but References section has no mapped entries.",
+            "action": "Paste or assign your bibliography entries under References.",
+        })
+
+    # 6. Source preservation invariant
+    accounted_ok = bool(mapping_result.get("all_blocks_accounted", True))
+    if blocks:
+        present_count = sum(1 for bid, b in block_lookup.items() if bid in (html_content or "") or bid in unassigned_ids or str(b.get("text") or "")[:40] in (html_content or ""))
+        if not accounted_ok or present_count < len(block_lookup):
+            issues.append({
+                "severity": "error",
+                "code": "source_preservation",
+                "message": "Not all source blocks are accounted for between structured output and review queue.",
+                "action": "Re-run native structuring to restore all source blocks.",
+            })
+        else:
+            checks.append({"code": "source_preservation", "status": "pass", "message": f"All {len(block_lookup)} source block(s) preserved verbatim."})
+
+    return {
+        "valid": not any(i["severity"] == "error" for i in issues),
+        "issues": issues,
+        "checks": checks,
+        "summary": {
+            "total_blocks": len(blocks),
+            "missing_required_count": len(missing_req),
+            "empty_optional_count": len(empty_opt),
+            "unassigned_count": len(unassigned_ids),
+            "duplicate_count": len(duplicates),
+            "warning_count": sum(1 for i in issues if i["severity"] in ("warning", "error")),
+        },
     }

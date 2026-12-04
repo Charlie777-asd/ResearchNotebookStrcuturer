@@ -172,10 +172,10 @@ function createMiniDom() {
       if (!this._listeners.has(ev)) this._listeners.set(ev, []);
       this._listeners.get(ev).push(fn);
     }
-    scrollIntoView() {}
-    focus() {}
-    select() {}
-    click() {}
+    scrollIntoView() { }
+    focus() { }
+    select() { }
+    click() { }
     closest(selector) {
       const parts = selector.split(',').map(s => s.trim().toLowerCase());
       let cur = this;
@@ -326,7 +326,7 @@ function createMiniDom() {
     getElementById: (id) => elementsById.get(id) || null,
     querySelector: () => null,
     querySelectorAll: () => [],
-    addEventListener: () => {},
+    addEventListener: () => { },
     createTreeWalker(root, whatToShow, filter) {
       const nodes = [];
       const walk = (n) => {
@@ -422,13 +422,13 @@ function loadFrontendEnv() {
     localStorage,
     URL: {
       createObjectURL: (b) => { blobs.push(b); return 'blob:mock'; },
-      revokeObjectURL: () => {}
+      revokeObjectURL: () => { }
     },
     Blob: class MockBlob {
       constructor(parts, opts) { this.text = parts.join(''); this.type = opts?.type || ''; }
     },
     window: {
-      getSelection: () => ({ rangeCount: 0, isCollapsed: true, removeAllRanges() {}, addRange() {} }),
+      getSelection: () => ({ rangeCount: 0, isCollapsed: true, removeAllRanges() { }, addRange() { } }),
       confirm: () => true
     },
     confirm: () => true,
@@ -436,7 +436,7 @@ function loadFrontendEnv() {
       if (typeof str !== 'string') return '';
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     },
-    showToast() {},
+    showToast() { },
     fetch: async () => ({ ok: true, json: async () => ({}) })
   };
   sandbox.window.window = sandbox.window;
@@ -610,10 +610,19 @@ test('HTML, CSS & JS static integration checks (restored Experience A hero & ani
   assert.match(homeCss, /\.hero-preview/);
   assert.match(homeCss, /\.upload-banner/);
   assert.match(wsHtml, /class="loading-book"/);
-  // Workspace: collapsed sidebars by default, 7 menus (File..Help), bottom status bar, overflow toolbar
+  // Workspace: collapsed sidebars by default, 8 menus (File..Tools..Research..Help), AI Dock, Ruler, bottom status bar, overflow toolbar
   assert.match(wsHtml, /class="workspace-shell left-collapsed right-collapsed"/);
   assert.match(wsHtml, /id="wsMenubar"/);
-  assert.doesNotMatch(wsHtml, /id="menu-tools"/);
+  assert.match(wsHtml, /id="menu-tools"/);
+  assert.match(wsHtml, /id="menu-research"/);
+  assert.match(wsHtml, /id="toggleAiDockBtn"/);
+  assert.match(wsHtml, /id="rtab-ai"/);
+  assert.match(wsHtml, /id="rpanel-ai"/);
+  assert.match(wsHtml, /id="tab-validation"/);
+  assert.match(wsHtml, /id="editorRuler"/);
+  assert.match(wsHtml, /id="equationModal"/);
+  assert.match(wsHtml, /id="specialCharsModal"/);
+  assert.match(wsHtml, /static\/js\/ai-dock\.js/);
   assert.match(wsHtml, /id="toolbarMoreBtn"/);
   assert.match(wsHtml, /id="wsStatusBar"/);
   assert.match(wsHtml, /id="orientationSelect"/);

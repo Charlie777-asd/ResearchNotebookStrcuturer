@@ -17,7 +17,12 @@ import requests as req_lib
 import urllib3.util.connection as urllib3_cn
 
 from templates_library import list_templates, get_template
-from native_classifier import classify_source_blocks_native, detect_block_heading
+from native_classifier import (
+    classify_source_blocks_native,
+    detect_block_heading,
+    validate_structured_document,
+)
+import ai_dock
 from samples_library import list_samples, get_sample, get_sample_file_path
 from structuring_engine import (
     extract_source_blocks,
@@ -1647,6 +1652,113 @@ Return ONLY valid JSON."""
 def get_templates():
     """Return all deterministic academic/research templates."""
     return jsonify({"templates": list_templates()})
+
+
+@app.route("/api/validate-document", methods=["POST"])
+def validate_document_route():
+    """Run native deterministic validation checks on editor HTML & block mappings without AI."""
+    body = request.get_json(force=True) or {}
+    template_id = str(body.get("template_id") or "general").strip()
+    template = get_template(template_id) or get_template("general")
+    blocks = body.get("blocks") if isinstance(body.get("blocks"), list) else []
+    assignments = body.get("assignments") if isinstance(body.get("assignments"), dict) else {}
+    unassigned_ids = body.get("unassigned_ids") if isinstance(body.get("unassigned_ids"), list) else []
+    ambiguous_ids = body.get("ambiguous_ids") if isinstance(body.get("ambiguous_ids"), list) else []
+    html_content = str(body.get("html") or "")
+    mapping_result = {
+        "assignments": assignments,
+        "unassigned_ids": unassigned_ids,
+        "ambiguous_ids": ambiguous_ids,
+    }
+    report = validate_structured_document(template, blocks, mapping_result, html_content)
+    return jsonify(report)
+
+
+# ── Optional Policy-Compliant Modular AI Dock ────────────────────────────────
+
+@app.route("/api/ai-dock/providers", methods=["GET"])
+def ai_dock_providers():
+    """Return connection & policy eligibility states for modular AI Dock providers."""
+    dock_token = request.headers.get("X-Dock-Token", "").strip()
+    provider_id = request.args.get("provider_id", "").strip().lower()
+    tokens = {provider_id: dock_token} if (provider_id and dock_token) else {}
+    if dock_token and not provider_id:
+        tokens = {"gemini_byok": dock_token, "chatgpt": dock_token}
+    return jsonify({"providers": ai_dock.list_providers(tokens)})
+
+
+@app.route("/api/ai-dock/connect", methods=["POST"])
+def ai_dock_connect():
+    """Authenticate an eligible user-owned AI Dock provider session (never uses app credits)."""
+    body = request.get_json(force=True) or {}
+    provider_id = str(body.get("provider_id") or "").strip().lower()
+    adapter = ai_dock.get_adapter(provider_id)
+    if not adapter:
+        return jsonify({"error": f"Unknown provider '{provider_id}'", "state": "provider_unavailable"}), 404
+    data, status_code = adapter.connect(body)
+    return jsonify(data), status_code
+
+
+@app.route("/api/ai-dock/disconnect", methods=["POST"])
+def ai_dock_disconnect():
+    """Immediately purge the ephemeral user-owned AI Dock session credential."""
+    body = request.get_json(force=True) or {}
+    dock_token = (
+        request.headers.get("X-Dock-Token", "").strip()
+        or str(body.get("dock_token") or "").strip()
+    )
+    purged = ai_dock.DOCK_STORE.delete(dock_token)
+    return jsonify({"disconnected": True, "purged": purged, "state": "not_connected"})
+
+
+@app.route("/api/ai-dock/chat", methods=["POST"])
+def ai_dock_chat():
+    """
+    Stream conversational assistance ONLY via verified user-owned dock credentials.
+    Explicitly refuses to fall back to application `.env` GEMINI_API_KEY credits.
+    """
+    body = request.get_json(force=True) or {}
+    provider_id = str(body.get("provider_id") or "gemini_byok").strip().lower()
+    dock_token = (
+        request.headers.get("X-Dock-Token", "").strip()
+        or str(body.get("dock_token") or "").strip()
+    )
+    adapter = ai_dock.get_adapter(provider_id)
+    if not adapter:
+        return jsonify({"error": "Unsupported AI provider.", "state": "provider_unavailable"}), 404
+
+    cred_rec, err = ai_dock.DOCK_STORE.get(dock_token, provider_id)
+    if err or not cred_rec:
+        return jsonify({"error": err or "Provider not connected.", "state": "not_connected"}), 401
+
+    message = str(body.get("message") or "").strip()
+    if not message:
+        return jsonify({"error": "Prompt message cannot be empty."}), 400
+
+    context_scope = str(body.get("context_scope") or "none").strip()
+    attached_text = str(body.get("attached_context") or "").strip()
+    model = str(body.get("model") or "").strip()
+
+    system_prompt = (
+        "You are an optional research writing & formatting assistant integrated into ResearchAI. "
+        "Work strictly with the content explicitly shared by the user. Never invent empirical findings, "
+        "statistics, or unverified citations."
+    )
+    if attached_text:
+        user_prompt = (
+            f"User request: {message}\n\n"
+            f"Explicitly attached document context (scope: {context_scope}, {len(attached_text)} chars):\n"
+            f'"""\n{attached_text[:30000]}\n"""'
+        )
+    else:
+        user_prompt = message
+
+    def generate():
+        yield f"data: {json.dumps({'meta': {'provider_id': provider_id, 'context_scope': context_scope, 'attached_chars': len(attached_text)}})}\n\n"
+        for chunk in adapter.stream_chat(cred_rec, model, system_prompt, user_prompt):
+            yield chunk
+
+    return Response(stream_with_context(generate()), mimetype="text/event-stream")
 
 
 # ── Phase 3: Document Export Helpers & Routes ────────────────────────────────

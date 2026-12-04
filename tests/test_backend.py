@@ -639,9 +639,15 @@ class BackendRegressionTests(unittest.TestCase):
         )
         self.assertEqual(r_smart.status_code, 503)
 
-    def test_native_engine_5_sample_accuracy_ambiguity_and_zero_loss(self):
+    def test_native_engine_10_sample_accuracy_ambiguity_duplicates_and_zero_loss(self):
+        import time as _t
+        all_ids = [
+            "smart_parking", "student_performance", "water_quality", "literature_review", "technical_report",
+            "renewable_energy", "drainage_overflow", "network_performance", "agricultural_monitoring", "software_case_study",
+        ]
         total, exact = 0, 0
-        for sid in ("smart_parking", "student_performance", "water_quality", "literature_review", "technical_report"):
+        t0 = _t.perf_counter()
+        for sid in all_ids:
             r_sample = self.client.get(f"/api/samples/{sid}")
             self.assertEqual(r_sample.status_code, 200)
             s_data = r_sample.get_json()
@@ -661,6 +667,7 @@ class BackendRegressionTests(unittest.TestCase):
             self.assertEqual(r_struct.status_code, 200)
             body = r_struct.get_json()
             self.assertTrue(body["all_blocks_accounted"])
+            self.assertIn("validation", body)
 
             # Verify every block text appears verbatim in either assembled_html or unassigned blocks
             for blk in body["blocks"]:
@@ -675,8 +682,10 @@ class BackendRegressionTests(unittest.TestCase):
                 if got == expected.get(bid):
                     exact += 1
 
+        elapsed_ms = (_t.perf_counter() - t0) * 1000
         accuracy = exact / max(1, total)
-        self.assertGreaterEqual(accuracy, 0.85, f"Expected >= 85% native accuracy, got {exact}/{total}")
+        self.assertGreaterEqual(accuracy, 0.90, f"Expected >= 90% native accuracy across 10 samples, got {exact}/{total}")
+        self.assertLess(elapsed_ms, 5000.0)
 
         # Verify irrelevant/ambiguous note routes to unassigned panel rather than hallucinating placement
         r_ambig = self.client.post(
@@ -691,11 +700,25 @@ class BackendRegressionTests(unittest.TestCase):
         d_ambig = r_ambig.get_json()
         self.assertEqual(len(d_ambig["unassigned_ids"]), 1)
 
+        # Verify duplicate detection flags identical blocks without discarding them
+        r_dup = self.client.post(
+            "/api/structure-research",
+            json={
+                "mode": "native",
+                "template_id": "ieee",
+                "text": "Methodology: Calibrated sensors sampled stream depth every ten seconds.\n\nMethodology: Calibrated sensors sampled stream depth every ten seconds.",
+            },
+        )
+        self.assertEqual(r_dup.status_code, 200)
+        d_dup = r_dup.get_json()
+        self.assertEqual(len(d_dup["blocks"]), 2)
+        self.assertGreaterEqual(len(d_dup["duplicates"]), 1)
+
     def test_samples_catalog_extract_blocks_and_format_downloads(self):
         r_cat = self.client.get("/api/samples")
         self.assertEqual(r_cat.status_code, 200)
         samples = r_cat.get_json()["samples"]
-        self.assertEqual(len(samples), 5)
+        self.assertEqual(len(samples), 10)
 
         for fmt in ("txt", "docx", "pdf"):
             with self.client.get(f"/api/samples/smart_parking?download=1&format={fmt}") as r_dl:
@@ -763,6 +786,64 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertIn("98.1% F1 across 5 folds", body["assembled_html"])
         self.assertIn('data-source="scan.pdf" data-page="2"', body["assembled_html"])
         self.assertTrue(body["all_blocks_accounted"])
+
+    def test_validate_document_endpoint_checks_hierarchy_and_citations(self):
+        r = self.client.post(
+            "/api/validate-document",
+            json={
+                "template_id": "ieee",
+                "html": "<h1>Study</h1><h3>Subpoint [1]</h3>",
+                "assignments": {"introduction": ["B1"]},
+                "blocks": [{"id": "B1", "text": "Intro citing [1]."}],
+            },
+        )
+        self.assertEqual(r.status_code, 200)
+        report = r.get_json()
+        codes = {i["code"] for i in report["issues"]}
+        self.assertIn("missing_required_sections", codes)
+        self.assertIn("heading_hierarchy", codes)
+        self.assertIn("incomplete_references", codes)
+
+    @patch("ai_dock.requests.post")
+    @patch("ai_dock.requests.get")
+    def test_ai_dock_providers_eligibility_byok_and_strict_no_app_credit_fallback(self, mock_get, mock_post):
+        # 1. Check providers report honest states
+        r_prov = self.client.get("/api/ai-dock/providers")
+        self.assertEqual(r_prov.status_code, 200)
+        provs = {p["id"]: p for p in r_prov.get_json()["providers"]}
+        self.assertEqual(provs["chatgpt"]["state"], "integration_pending_approval")
+        self.assertEqual(provs["gemini_oauth"]["state"], "provider_unavailable")
+        self.assertEqual(provs["gemini_byok"]["state"], "not_connected")
+
+        # 2. Unsupported providers cleanly refuse connect
+        self.assertEqual(self.client.post("/api/ai-dock/connect", json={"provider_id": "gemini_oauth"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/ai-dock/connect", json={"provider_id": "chatgpt"}).status_code, 501)
+
+        # 3. Chat without user dock token NEVER falls back to server.GEMINI_API_KEY
+        r_unauth = self.client.post("/api/ai-dock/chat", json={"provider_id": "gemini_byok", "message": "Hi"})
+        self.assertEqual(r_unauth.status_code, 401)
+        mock_post.assert_not_called()
+
+        # 4. Connect valid personal user BYOK key -> stream -> disconnect purges token
+        mock_get.return_value = MagicMock(
+            status_code=200,
+            json=lambda: {"models": [{"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]}]},
+        )
+        mock_get.return_value.raise_for_status = lambda: None
+        r_conn = self.client.post(
+            "/api/ai-dock/connect",
+            json={"provider_id": "gemini_byok", "api_key": "user-personal-key-999999"},
+        )
+        self.assertEqual(r_conn.status_code, 200)
+        dock_tok = r_conn.get_json()["dock_token"]
+        self.assertEqual(r_conn.get_json()["state"], "connected")
+        self.assertEqual(mock_get.call_args.kwargs["headers"]["x-goog-api-key"], "user-personal-key-999999")
+
+        r_disc = self.client.post("/api/ai-dock/disconnect", headers={"X-Dock-Token": dock_tok}, json={})
+        self.assertEqual(r_disc.status_code, 200)
+        self.assertTrue(r_disc.get_json()["purged"])
+        r_after = self.client.post("/api/ai-dock/chat", headers={"X-Dock-Token": dock_tok}, json={"provider_id": "gemini_byok", "message": "Hi"})
+        self.assertEqual(r_after.status_code, 401)
 
 
 if __name__ == "__main__":

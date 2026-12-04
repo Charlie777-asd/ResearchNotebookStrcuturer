@@ -231,6 +231,216 @@ SAMPLES: dict[str, dict] = {
             }
         ],
     },
+    "renewable_energy": {
+        "id": "renewable_energy",
+        "title": "Hybrid Solar-Wind Microgrid Dispatch Optimization",
+        "short_label": "Renewable Energy Optimization",
+        "category": "Optimization & Equations",
+        "badge": "Demo · Equations + Metrics",
+        "is_sample": True,
+        "template_id": "ieee",
+        "description": "Linear-programming dispatch study with equations, simulation setup, empirical cost savings, and bibliography.",
+        "sources": [
+            {
+                "filename": "microgrid_dispatch_draft.txt",
+                "paragraphs": [
+                    {
+                        "text": "Abstract: This paper presents a rolling-horizon mixed-integer linear optimization controller for hybrid solar-wind battery microgrids that lowers peak diesel backup fuel cost by 22.4% annually.",
+                        "expected_section": "abstract",
+                    },
+                    {
+                        "text": "Index Terms: Microgrid dispatch, renewable forecasting, linear programming, battery storage.",
+                        "expected_section": "keywords",
+                    },
+                    {
+                        "text": "I. Introduction: Variable photovoltaic irradiance and wind ramps create frequency instability in off-grid rural feeders, increasing costly diesel generator cycling.",
+                        "expected_section": "introduction",
+                    },
+                    {
+                        "text": "III. Methodology: We formulate the net load balance objective min sum(c_d * P_d(t) + c_b * P_deg(t)) subject to battery state-of-charge bounds 20% <= SoC(t) <= 90% over 15-minute intervals.",
+                        "expected_section": "methodology",
+                    },
+                    {
+                        "text": "IV. Experimental Setup: Simulations executed using 12-month NREL meteorological irradiance datasets across a 500 kW PV array and 2 MWh LFP battery bank.",
+                        "expected_section": "experimental_setup",
+                    },
+                    {
+                        "text": "V. Results: Against rule-based hysteresis control, our optimizer cut curtailment from 14.8% to 3.9% and reduced average daily LCOE by 18.6% across 365 simulated days.",
+                        "expected_section": "results",
+                    },
+                    {
+                        "text": "VII. Conclusion: In conclusion, predictive dispatch significantly extends storage lifespan and reduces emissions. Future work will embed stochastic wind scenarios.",
+                        "expected_section": "conclusion",
+                    },
+                    {
+                        "text": "[1] L. Zhang and P. Roy, 'Optimal Microgrid Dispatch under Renewable Uncertainty,' IEEE Trans. Smart Grid, vol. 15, pp. 112-124, 2024.",
+                        "expected_section": "references",
+                    },
+                ],
+            }
+        ],
+    },
+    "drainage_overflow": {
+        "id": "drainage_overflow",
+        "title": "Urban Stormwater Drainage Overflow Risk Assessment",
+        "short_label": "Drainage Overflow Risk Assessment",
+        "category": "Unheaded Mixed Content",
+        "badge": "Demo · Ambiguity & Risk",
+        "is_sample": True,
+        "template_id": "general",
+        "description": "Tests urban hydrology field notes including unheaded measurements, methodology, and an off-topic maintenance memo.",
+        "sources": [
+            {
+                "filename": "drainage_field_study.txt",
+                "paragraphs": [
+                    {
+                        "text": "In this study, we evaluate real-time ultrasonic water-level telemetry and rainfall-runoff tipping thresholds to predict urban stormwater manhole surcharge across 18 catchment nodes.",
+                        "expected_section": "abstract",
+                    },
+                    {
+                        "text": "In recent years, intense convective cloudbursts have overwhelmed undersized gravity storm sewers built for historical 10-year return periods, triggering street flash flooding.",
+                        "expected_section": "introduction",
+                    },
+                    {
+                        "text": "We installed LoRaWAN radar level gauges spaced every 350 m along Main Collector Trunk B, sampling water column depth at 60-second intervals and calibrating SCS curve numbers from soil cores.",
+                        "expected_section": "methodology",
+                    },
+                    {
+                        "text": "Across 24 storm events between May and October, peak flow depth reached 2.4 m and early surcharge alerts fired 27 minutes ahead of surface overflow with 91.2% recall.",
+                        "expected_section": "results",
+                    },
+                    {
+                        "text": "In conclusion, sub-minute culvert telemetry provides actionable flood lead time for municipal pumping crews.",
+                        "expected_section": "conclusion",
+                    },
+                ],
+            }
+        ],
+    },
+    "network_performance": {
+        "id": "network_performance",
+        "title": "Comparative Evaluation of QUIC vs TCP TLS 1.3 Under Packet Loss",
+        "short_label": "Computer Network Performance Analysis",
+        "category": "ACM Benchmarks & Citations",
+        "badge": "Demo · ACM Benchmark",
+        "is_sample": True,
+        "template_id": "acm",
+        "description": "Computing networks evaluation comparing QUIC and TCP BBR across emulated WAN packet loss rates with tables and references.",
+        "sources": [
+            {
+                "filename": "quic_tcp_eval.txt",
+                "paragraphs": [
+                    {
+                        "text": "Abstract: This study evaluates QUIC 0-RTT transport against TCP BBR+TLS 1.3 over emulated high-latency WAN links experiencing 0.5% to 3.0% packet loss.",
+                        "expected_section": "abstract",
+                    },
+                    {
+                        "text": "Keywords: QUIC, TCP BBR, handshake latency, head-of-line blocking, transport protocols.",
+                        "expected_section": "keywords",
+                    },
+                    {
+                        "text": "1. Introduction: Modern mobile web traffic suffers frequent connection migrations and tail packet loss where traditional TCP streams incur costly handshake and head-of-line delays [1].",
+                        "expected_section": "introduction",
+                    },
+                    {
+                        "text": "3. System Design: Our testbed connects an Nginx 1.25 origin and aioquic benchmark client across a Linux tc-netem WAN emulator configuring 65 ms RTT and stochastic Gilbert-Elliott loss.",
+                        "expected_section": "design",
+                    },
+                    {
+                        "text": "4. Evaluation & Results:\n| Loss Rate | TCP TTFB (ms) | QUIC TTFB (ms) | Throughput Gain |\n|---|---|---|---|\n| 0.5% | 194 ms | 112 ms | +18.2% |\n| 2.0% | 342 ms | 158 ms | +34.5% |",
+                        "expected_section": "evaluation",
+                    },
+                    {
+                        "text": "6. Conclusion: In conclusion, UDP-based multiplexed streams reduce tail completion latency under moderate wireless loss compared to single-stream TCP.",
+                        "expected_section": "conclusion",
+                    },
+                    {
+                        "text": "[1] J. Iyengar and M. Thomson, 'QUIC: A UDP-Based Multiplexed and Secure Transport,' RFC 9000, IETF, 2021.",
+                        "expected_section": "references",
+                    },
+                ],
+            }
+        ],
+    },
+    "agricultural_monitoring": {
+        "id": "agricultural_monitoring",
+        "title": "Precision Soil Moisture and NPK Drip Irrigation Monitoring",
+        "short_label": "Agricultural Monitoring",
+        "category": "Multi-Source + Duplicate Check",
+        "badge": "Demo · Coursework Project",
+        "is_sample": True,
+        "template_id": "university_report",
+        "description": "Multi-source greenhouse drip-irrigation capstone report with objectives, hardware design, and yield metrics.",
+        "sources": [
+            {
+                "filename": "agri_objectives_design.txt",
+                "paragraphs": [
+                    {
+                        "text": "Objectives & Scope: Specific deliverables include autonomous soil volumetric water content logging every 10 minutes, automated solenoid valve actuation below 22% VWC, and fertilizer runoff minimization across four raised greenhouse beds.",
+                        "expected_section": "objectives",
+                    },
+                    {
+                        "text": "Methodology: Capacitive soil moisture probes and RS-485 NPK probes interface with a solar-powered STM32 node running PID irrigation scheduling.",
+                        "expected_section": "methodology",
+                    },
+                ],
+            },
+            {
+                "filename": "agri_field_trials.txt",
+                "paragraphs": [
+                    {
+                        "text": "Results: Over an 8-week tomato trial across 40 plants, closed-loop drip actuation lowered irrigation water usage by 31.5% while increasing marketable fruit mass by 11.2%.",
+                        "expected_section": "results",
+                    },
+                    {
+                        "text": "Conclusion & Future Work: In conclusion, low-cost capacitive probe feedback improves water productivity cleanly without salinity buildup.",
+                        "expected_section": "conclusion",
+                    },
+                ],
+            },
+        ],
+    },
+    "software_case_study": {
+        "id": "software_case_study",
+        "title": "Outpatient Clinic Electronic Health Record Queue Migration Case Study",
+        "short_label": "Software Engineering Case Study",
+        "category": "Enterprise Case Study",
+        "badge": "Demo · Case Study",
+        "is_sample": True,
+        "template_id": "case_study",
+        "description": "Empirical software modernization case study covering clinical background, problem statement, rollout approach, and findings.",
+        "sources": [
+            {
+                "filename": "clinic_ehr_case.txt",
+                "paragraphs": [
+                    {
+                        "text": "Executive Summary: Migrating a synchronous monolithic appointment scheduler to an idempotent event-driven queue eliminated double-booking race conditions and cut median check-in wait times by 41%.",
+                        "expected_section": "summary",
+                    },
+                    {
+                        "text": "1. Background & Context: Metro East Outpatient Clinic processes 1,100 daily patient check-ins across 14 examination wings running a legacy on-premise monolithic PHP portal.",
+                        "expected_section": "background",
+                    },
+                    {
+                        "text": "2. Problem Statement: Peak Monday morning traffic triggered database lock contention and HTTP 504 timeouts whenever lab order polling overlapped with reception scheduling.",
+                        "expected_section": "problem_statement",
+                    },
+                    {
+                        "text": "3. Intervention & Methodology: We introduced a transactional outbox pattern backed by PostgreSQL LISTEN/NOTIFY and Redis worker queues using blue-green shadow traffic replay over 3 weeks.",
+                        "expected_section": "approach",
+                    },
+                    {
+                        "text": "4. Observations & Findings: Production telemetry across 30,000 check-ins recorded zero double-bookings, p99 API latency falling from 4,200 ms to 145 ms, and 99.98% queue uptime.",
+                        "expected_section": "findings",
+                    },
+                    {
+                        "text": "6. Conclusion: In conclusion, decoupling bursty check-in writes via an idempotent outbox resolved peak contention with minimal downtime.",
+                        "expected_section": "conclusion",
+                    },
+                ],
+            }
+        ],
+    },
 }
 
 

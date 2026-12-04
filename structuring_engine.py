@@ -14,6 +14,7 @@ import re
 from native_classifier import (
     classify_source_blocks_native,
     detect_block_heading,
+    validate_structured_document,
 )
 
 
@@ -436,11 +437,14 @@ def assemble_structured_document(
                 if m.strip() and m.strip() not in detected_references:
                     detected_references.append(m.strip()[:240])
 
+    assembled_html = "\n".join(html_parts)
+    validation = validate_structured_document(template, blocks, mapping_result, assembled_html)
+
     return {
         "title": doc_title,
         "template_id": template["id"],
         "template": template,
-        "assembled_html": "\n".join(html_parts),
+        "assembled_html": assembled_html,
         "blocks": blocks,
         "block_map": block_map,
         "assignments": assignments,
@@ -453,4 +457,5 @@ def assemble_structured_document(
         "mode_used": mapping_result.get("mode_used", "native"),
         "latency_ms": mapping_result.get("latency_ms", 0.0),
         "all_blocks_accounted": bool(mapping_result.get("all_blocks_accounted", True)),
+        "validation": validation,
     }

@@ -382,7 +382,7 @@ const EDITOR = (() => {
   function updateToolbarState() {
     const cmds = ['bold', 'italic', 'underline', 'strikeThrough'];
     cmds.forEach(cmd => {
-      const btn = document.getElementById(`tb-${cmd.toLowerCase().replace('strikethrough','strike')}`);
+      const btn = document.getElementById(`tb-${cmd.toLowerCase().replace('strikethrough', 'strike')}`);
       if (btn) btn.classList.toggle('active', document.queryCommandState(cmd));
     });
   }
@@ -435,20 +435,37 @@ const EDITOR = (() => {
     input.click();
   }
 
-  // ── Equation Insert ──────────────────────────────────────────
+  // ── Equation & Special Character Insert ──────────────────────
   function insertEquation() {
+    saveSelection();
     document.getElementById('equationModal')?.classList.add('open');
+    setTimeout(() => document.getElementById('equationInput')?.focus(), 60);
   }
 
   function confirmInsertEquation() {
     const eq = document.getElementById('equationInput')?.value?.trim() || '';
     if (!eq) return;
-    const html = `<span class="equation" style="font-family:var(--font-mono);background:var(--col-highlight);padding:2px 8px;border-radius:4px;font-size:11pt;border:1px solid var(--col-highlight-border);" contenteditable="false"> ${escapeHtml(eq)} </span>&nbsp;`;
+    const html = `<div class="equation-block" contenteditable="false">${escapeHtml(eq)}</div><p></p>`;
     restoreSelection();
     format('insertHTML', html);
     APP.closeModal('equationModal');
-    document.getElementById('equationInput').value = '';
+    const inp = document.getElementById('equationInput');
+    if (inp) inp.value = '';
+    pushUndoSnapshot();
     showToast('✅ Equation inserted');
+  }
+
+  function openSpecialCharsModal() {
+    saveSelection();
+    document.getElementById('specialCharsModal')?.classList.add('open');
+  }
+
+  function insertSpecialChar(ch) {
+    if (!ch) return;
+    restoreSelection();
+    format('insertText', ch);
+    APP.closeModal('specialCharsModal');
+    pushUndoSnapshot();
   }
 
   // ── Code Block ───────────────────────────────────────────────
@@ -463,7 +480,10 @@ const EDITOR = (() => {
   function applyInlineStyleToSelection(styleProp, styleVal) {
     const content = document.getElementById('editorContent');
     if (!content) return false;
-    const sel = window.getSelection();
+    let sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !content.contains(sel.anchorNode)) {
+      if (restoreSelection()) sel = window.getSelection();
+    }
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !content.contains(sel.anchorNode)) {
       return false;
     }
@@ -894,6 +914,50 @@ const EDITOR = (() => {
     return window.getSelection()?.toString() || '';
   }
 
+  function preserveSelection() {
+    saveSelection();
+  }
+
+  function getSavedSelectionText() {
+    const active = getSelectedText();
+    if (active && active.trim()) return active;
+    return lastRange ? (lastRange.toString() || '') : '';
+  }
+
+  function getCurrentParagraphText() {
+    const content = document.getElementById('editorContent');
+    if (!content) return '';
+    let node = window.getSelection()?.anchorNode || lastRange?.startContainer;
+    if (!node || !content.contains(node)) return '';
+    if (node.nodeType === Node.TEXT_NODE) node = node.parentElement;
+    const block = node?.closest?.('p, li, blockquote, pre, td, th, h1, h2, h3, h4');
+    return (block && content.contains(block)) ? (block.innerText || block.textContent || '') : '';
+  }
+
+  function getCurrentSectionText() {
+    const content = document.getElementById('editorContent');
+    if (!content) return '';
+    let node = window.getSelection()?.anchorNode || lastRange?.startContainer;
+    if (!node || !content.contains(node)) return getText();
+    if (node.nodeType === Node.TEXT_NODE) node = node.parentElement;
+    let cur = node?.closest?.('h1, h2, h3, h4, p, ul, ol, table, div');
+    if (!cur) return getText();
+    // Walk backward to nearest heading
+    let startEl = cur;
+    while (startEl && !/^H[1-3]$/.test(startEl.tagName)) {
+      startEl = startEl.previousElementSibling;
+    }
+    const collected = [];
+    let scan = startEl || content.firstElementChild;
+    while (scan) {
+      if (scan !== startEl && /^H[1-2]$/.test(scan.tagName)) break;
+      const t = (scan.innerText || scan.textContent || '').trim();
+      if (t) collected.push(t);
+      scan = scan.nextElementSibling;
+    }
+    return collected.join('\n\n') || getText();
+  }
+
   // ── Word & Character Count ───────────────────────────────────
   function updateWordCount() {
     const content = document.getElementById('editorContent');
@@ -984,11 +1048,15 @@ const EDITOR = (() => {
     const firstInserted = holder.firstElementChild;
     while (holder.firstChild) frag.appendChild(holder.firstChild);
 
-    if (mode === 'replace-selection' && restoreSelection()) {
+    if ((mode === 'replace-selection' || mode === 'insert-after') && restoreSelection()) {
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0) {
         const range = sel.getRangeAt(0);
-        range.deleteContents();
+        if (mode === 'replace-selection') {
+          range.deleteContents();
+        } else {
+          range.collapse(false);
+        }
         if (frag.childNodes.length === 1 && frag.childNodes[0].nodeName === 'P') {
           const innerFrag = document.createDocumentFragment();
           while (frag.childNodes[0].firstChild) innerFrag.appendChild(frag.childNodes[0].firstChild);
@@ -1068,6 +1136,7 @@ const EDITOR = (() => {
     insertTable, confirmInsertTable,
     insertImage,
     insertEquation, confirmInsertEquation,
+    openSpecialCharsModal, insertSpecialChar,
     insertCodeBlock,
     toggleFindBar, closeFindBar,
     findNext, findPrev, replaceOne, replaceAll,
@@ -1075,7 +1144,8 @@ const EDITOR = (() => {
     setContent, setRawHTML, setMarkdownContent, insertAiResult,
     appendContent, getContent, getCleanHTML, getText,
     updateWordCount, updateOutline,
-    saveSelection, restoreSelection, clearSavedSelection, getSelectedText
+    saveSelection, preserveSelection, restoreSelection, clearSavedSelection,
+    getSelectedText, getSavedSelectionText, getCurrentParagraphText, getCurrentSectionText
   };
 })();
 window.EDITOR = EDITOR;
