@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: researchai
+    runtime: python
+    plan: free
+    buildCommand: >-
+      pip install --only-binary=:all: -r requirements.txt &&
+      npm --prefix frontend/casual-docs ci &&
+      npm --prefix frontend/casual-docs run build
+    startCommand: gunicorn --workers 1 --threads 4 --timeout 60 --bind 0.0.0.0:$PORT server:app
+    healthCheckPath: /api/health
+    envVars:
+      - key: LOG_LEVEL
+        value: INFO
+      - key: LOG_FORMAT
+        value: json
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: RESEARCH_REQUIRE_JOBS
+        value: "1"
+      - key: MAX_UPLOAD_MB
+        value: "12"
+      - key: MAX_UPLOAD_FILES
+        value: "4"
+      - key: RESEARCH_MAX_PDF_PAGES
+        value: "24"
+      - key: RESEARCH_PDF_WORK_UNITS
+        value: "32"
+      - key: MAX_SESSIONS
+        value: "4"
+      - key: RESEARCH_JOB_MEMORY_MB
+        value: "390"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: CORS_ORIGINS
+        sync: false

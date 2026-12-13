@@ -24,7 +24,9 @@ class SemanticIndex:
         if self._matrix.shape[0] == 0:
             return []
         q_vec = self._encoder.encode_query(query)
-        if q_vec is None:
+        # Guard against a backend change between fit() and query (BGE vs TF-IDF
+        # produce different dimensions); scoring 0 keeps retrieval lexical-only.
+        if q_vec is None or q_vec.ndim != 2 or q_vec.shape[1] != self._matrix.shape[1]:
             return [0.0] * self._matrix.shape[0]
         sims = pairwise_cosine(q_vec, self._matrix)[0]
         return [max(0.0, float(v)) for v in sims]

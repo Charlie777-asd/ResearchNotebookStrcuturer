@@ -1,0 +1,59 @@
+A Hybrid Deep Learning Framework for Network Intrusion Detection in Enterprise Networks
+
+Abstract
+Network intrusion detection remains a critical challenge for enterprise security operations. This paper presents a hybrid CNN-GRU framework that combines convolutional feature extraction with gated recurrent temporal modeling. The final model achieved 97.2% accuracy, a macro F1 score of 0.963, and an inference latency of 7.4 ms on the held-out test set. Relative to a conventional threshold-based detector, the final model reduced the false positive rate by 4.6 percentage points, a relative reduction of 71.9%.
+
+Index Terms
+network intrusion detection, deep learning, CNN-GRU, false positive rate, feature selection
+
+I. Introduction
+Enterprise networks generate high-volume telemetry that must be screened for malicious activity in near real time. Signature-based detectors are fast but fail on previously unseen attack patterns, while classical machine learning models require extensive feature engineering. In recent years, deep learning has been applied to network intrusion detection with promising results, yet false positive rates remain a barrier to operational deployment.
+
+II. Related Work
+Prior work has explored Random Forest and gradient boosting classifiers for flow-based intrusion detection. These models achieve strong accuracy on benchmark datasets but often report higher false positive rates than deep sequential models. Earlier studies rarely report latency, memory footprint, and disk storage together, which limits deployment comparisons.
+
+III. Methodology
+A. Dataset and partitioning
+The raw capture contained 2,480,000 network flows. After removing duplicate and corrupted records, 2,136,400 network flows remained. The cleaned dataset was partitioned into training (70%), validation (15%), and test (15%) splits using stratified sampling by attack class.
+
+B. Feature selection
+Feature selection reduced the initial 78 attributes to 32 final attributes. The selected attributes cover flow duration, packet size statistics, inter-arrival timing, and protocol flags.
+
+C. Model architecture
+The hybrid model applies one-dimensional convolutions followed by a two-layer GRU. The convolution output is defined as
+
+h_t = ReLU(W_c * x_t + b_c)
+
+where W_c denotes the convolution kernel, x_t is the input flow vector, b_c is the bias term, and * is the convolution operator. The GRU layer then models temporal dependencies across the flow sequence.
+
+D. Training procedure
+The final model was trained for 46 epochs with a learning rate of 0.0003 and a batch size of 64. A preliminary configuration with 24 attributes and 18 epochs achieved 94.1% accuracy but was discarded after validation.
+
+IV. Experimental Setup
+All experiments ran on a single workstation with an NVIDIA GPU. Evaluation used stratified five-fold cross-validation on the training split and a single held-out test evaluation. The evaluation procedure reported accuracy, macro F1, false positive rate, and inference latency for every model.
+
+V. Results
+Table 1 compares the final models on the held-out test set. The table reports accuracy, macro F1, false positive rate, and latency for each detector.
+
+Table 1. Held-out test performance of the compared detectors.
+| Model | Accuracy (%) | Macro F1 | FPR (%) | Latency (ms) |
+| Signature-based | 89.4 | 0.871 | 8.5 | 2.1 |
+| Random Forest | 94.1 | 0.929 | 3.9 | 12.6 |
+| Hybrid CNN-GRU | 97.2 | 0.963 | 1.8 | 7.4 |
+
+The signature-based detector recorded the lowest latency at 2.1 ms, but its false positive rate was the highest. Random Forest achieved a false positive rate of 3.9%. The final Hybrid CNN-GRU model achieved 97.2% accuracy, a macro F1 score of 0.963, and an inference latency of 7.4 ms. Relative to the conventional threshold-based detector, which had a false positive rate of 6.4%, the final model reduced the false positive rate by 4.6 percentage points, a relative reduction of 71.9%.
+
+The deployed model's memory was 148 MB and its disk storage was 12.6 MB. These resource requirements are compatible with edge gateways used in enterprise networks.
+
+VI. Discussion
+The comparative findings show that the hybrid model improves accuracy and reduces false positives relative to both signature-based and Random Forest detectors. However, the signature-based detector remains faster. A limitation of this study is that zero-day attack detection and financial loss reduction were not evaluated; the study provides no experimental evidence for either claim. The results are therefore limited to the attack classes represented in the cleaned dataset.
+
+VII. Conclusion
+In conclusion, the hybrid CNN-GRU framework provides accurate and low-latency intrusion detection while substantially reducing false positives. Future work should evaluate zero-day attack detection and financial loss reduction in operational deployments.
+
+References
+[1] K. Scarfone and P. Mell, "Guide to Intrusion Detection and Prevention Systems," NIST Special Publication 800-94, 2007.
+[2] Y. Mirsky et al., "Kitsune: An Ensemble of Autoencoders for Online Network Intrusion Detection," NDSS, 2018.
+[3] M. Tavallaee et al., "A Detailed Analysis of the KDD CUP 99 Data Set," IEEE CISDA, 2009.
+
+Personal reminder: Book the lab projector for Thursday's group meeting and buy coffee for the visitors.

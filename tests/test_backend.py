@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import fitz
 from docx import Document as DocxDocument
+from docx.oxml.ns import qn
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
@@ -79,35 +80,56 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertGreater(len(data["merged_text"]), 4000)
         self.assertIn("SOURCE 1: long_notes.txt", data["merged_text"])
         self.assertIn(long_text[-100:], data["merged_text"])
+        self.assertEqual([block["text"] for block in data["blocks"]], [long_text])
         self.assertFalse(data["truncated"])
 
-    def test_upload_pdf_and_docx_and_multi_file_boundaries(self):
-        pdf_bytes = make_pdf_bytes("PDF Hypothesis: Thermal energy accelerates nucleation.")
-        docx_bytes = make_docx_bytes(
-            ["DOCX Results: Growth rate reached 4.5 mg/min at 28C."],
-            [["Temp", "Rate"], ["20C", "1.2 mg/min"]],
-        )
+    def test_upload_pdf_docx_txt_md_csv_metadata_and_blocks(self):
+        pdf_text = "PDF Hypothesis: Thermal energy accelerates nucleation."
+        docx_text = "DOCX Results: Growth rate reached 4.5 mg/min at 28C."
+        docx_table = "| Temp | Rate |\n| --- | --- |\n| 20C | 1.2 mg/min |"
+        txt_text = "TXT Conclusion: Hypothesis supported."
+        md_text = "# Markdown heading\n\n**Keep** this marker."
+        csv_text = "trial,result\nsample,confirmed"
+        cases = [
+            ("study.pdf", make_pdf_bytes(pdf_text), 6, [pdf_text]),
+            ("study.docx", make_docx_bytes([docx_text], [["Temp", "Rate"], ["20C", "1.2 mg/min"]]), 18,
+             [docx_text, docx_table]),
+            ("study.txt", txt_text.encode(), 4, [txt_text]),
+            ("study.md", md_text.encode(), 5, md_text.split("\n\n")),
+            ("study.csv", csv_text.encode(), 4, [csv_text]),
+        ]
         resp = self.client.post(
             "/api/upload-multi",
-            data={
-                "files": [
-                    (io.BytesIO(pdf_bytes), "study_part1.pdf"),
-                    (io.BytesIO(docx_bytes), "study_part2.docx"),
-                    (io.BytesIO(b"TXT Conclusion: Hypothesis supported."), "study_part3.txt"),
-                ]
-            },
+            data={"files": [(io.BytesIO(content), name) for name, content, _, _ in cases]},
             content_type="multipart/form-data",
         )
         self.assertEqual(resp.status_code, 200)
         data = resp.get_json()
-        self.assertEqual(len(data["files"]), 3)
-        self.assertTrue(all(f["status"] == "ok" for f in data["files"]))
-        merged = data["merged_text"]
-        self.assertIn("SOURCE 1: study_part1.pdf", merged)
-        self.assertIn("SOURCE 2: study_part2.docx", merged)
-        self.assertIn("SOURCE 3: study_part3.txt", merged)
-        self.assertIn("4.5 mg/min", merged)
-        self.assertIn("1.2 mg/min", merged)
+        self.assertEqual(data["total_words"], 37)
+        self.assertEqual(len(data["files"]), len(cases))
+        for index, (name, _, words, texts) in enumerate(cases, start=1):
+            with self.subTest(file=name):
+                file = data["files"][index - 1]
+                self.assertEqual((file["index"], file["filename"], file["word_count"], file["status"]),
+                                 (index, name, words, "ok"))
+                blocks = [block for block in data["blocks"] if block["source_index"] == index]
+                self.assertEqual([block["text"] for block in blocks], texts)
+                self.assertTrue(all(block["filename"] == name for block in blocks))
+                self.assertEqual(sum(block["word_count"] for block in blocks), words)
+                self.assertIn(f"SOURCE {index}: {name}", data["merged_text"])
+                self.assertIn("\n\n".join(texts), data["merged_text"])
+
+    def test_upload_keeps_same_named_sources_distinct_after_a_failed_file(self):
+        resp = self.client.post("/api/upload-multi", data={"files": [
+            (io.BytesIO(b"First source."), "same name.txt"),
+            (io.BytesIO(b""), "empty.txt"),
+            (io.BytesIO(b"Second source."), "same_name.txt"),
+        ]})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            [(b["source_index"], b["filename"], b["text"]) for b in resp.get_json()["blocks"]],
+            [(1, "same_name.txt", "First source."), (3, "same_name.txt", "Second source.")],
+        )
 
     def test_reject_empty_corrupted_unsupported_and_legacy_doc(self):
         # Empty file
@@ -349,6 +371,72 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertIn("Legacy .doc", r_doc.get_json()["error"])
 
     # ── Genuine DOCX & PDF Export Verification ───────────────────────────
+    def test_source_title_spans_columns_and_source_headings_and_wrapped_prose_are_reused(self):
+        blocks = [
+            {"id": "T", "position": 0, "filename": "paper.pdf", "page": 1,
+             "content_type": "document_title", "text": "Measured effects\nof heat",
+             "metadata": {"pdf_layout": True}},
+            {"id": "A", "position": 1, "filename": "paper.pdf", "page": 1,
+             "content_type": "heading", "text": "Abstract", "is_heading_only": True},
+            {"id": "P", "position": 2, "filename": "paper.pdf", "page": 1,
+             "content_type": "paragraph", "text": "Measurements across\ntwo seasons\n\nA second paragraph.",
+             "metadata": {"pdf_layout": True}},
+        ]
+        assembled = self.client.post("/api/assemble-document", json={
+            "template_id": "ieee", "blocks": blocks, "assignments": {"abstract": ["A", "P"]},
+        }).get_json()
+        html = assembled["assembled_html"]
+        self.assertEqual(html.count("Measured effects of heat"), 1)
+        self.assertEqual(html.count(">Abstract</h2>"), 1)
+        self.assertIn("Measurements across two seasons<br><br>A second paragraph.", html)
+        self.assertNotIn("source_preservation", [issue["code"] for issue in assembled["validation"]["issues"]])
+        response = self.client.post("/api/export/docx", json={
+            "editor_bridge": True, "html": html, "layout_config": assembled["template"],
+        })
+        payload = response.get_json()
+        doc = DocxDocument(io.BytesIO(base64.b64decode(payload["docx"])))
+        self.assertEqual(doc.paragraphs[0].text, "Measured effects of heat")
+        self.assertEqual(doc.paragraphs[0].style.name, "Title")
+        self.assertEqual([section._sectPr.find(qn("w:cols")).get(qn("w:num")) for section in doc.sections],
+                         ["1", "2"])
+        self.assertEqual(doc.sections[1].start_type.name, "CONTINUOUS")
+        self.assertEqual(payload["sources"][doc.paragraphs[0]._p.get(qn("w14:paraId"))]["data-block-id"], "T")
+
+    def test_editor_docx_bridge_preserves_source_anchors_and_fits_two_columns(self):
+        response = self.client.post("/api/export/docx", json={
+            "editor_bridge": True,
+            "title": "Paper",
+            "html": (
+                '<h2 data-section-id="methods">Methods</h2>'
+                '<p data-block-id="B17" data-source="paper.pdf" data-page="9">Recorded text.</p>'
+                '<table data-block-id="B18"><tr><td>Evidence</td><td>Result</td></tr></table>'
+                '<div class="page-break"></div>'
+            ),
+            "layout_config": {
+                "page": {"width_mm": 210, "height_mm": 297},
+                "layout": {"columns": 2, "column_gap_mm": 5},
+            },
+        })
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        doc = DocxDocument(io.BytesIO(base64.b64decode(payload["docx"])))
+        self.assertEqual([para.text for para in doc.paragraphs[:2]], ["Methods", "Recorded text."])
+        self.assertEqual(payload["sources"][doc.paragraphs[0]._p.get(qn("w14:paraId"))],
+                         {"data-section-id": "methods"})
+        self.assertEqual(payload["sources"][doc.paragraphs[1]._p.get(qn("w14:paraId"))],
+                         {"data-block-id": "B17", "data-source": "paper.pdf", "data-page": "9"})
+        self.assertTrue(payload["sources"][doc.paragraphs[2]._p.get(qn("w14:paraId"))]["page_break"])
+        table = doc.tables[0]
+        cell = table.cell(0, 0).paragraphs[0]
+        self.assertEqual(payload["sources"][cell._p.get(qn("w14:paraId"))], {"data-block-id": "B18"})
+        self.assertEqual([cell.text for cell in table.rows[0].cells], ["Evidence", "Result"])
+        section = doc.sections[0]
+        self.assertAlmostEqual(section.page_width.mm, 210, places=1)
+        self.assertAlmostEqual(section.page_height.mm, 297, places=1)
+        self.assertEqual(section._sectPr.find(qn("w:cols")).get(qn("w:num")), "2")
+        self.assertLessEqual(sum(col.width.mm for col in table.columns),
+                             (section.page_width.mm - section.left_margin.mm - section.right_margin.mm - 5) / 2 + 0.05)
+
     def test_export_docx_and_pdf_with_options(self):
         png_b64 = base64.b64encode(VALID_1PX_PNG).decode("ascii")
         html = f"""
@@ -436,6 +524,38 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertIn("Rate", pdf_text)
         self.assertIn("Page 1 of", pdf_text)
         self.assertNotIn("alert('xss')", pdf_text)
+
+    def test_pdf_export_respects_editor_sheets_and_retains_an_oversized_row(self):
+        separator = '<div class="page-break"></div>'
+        image = base64.b64encode(VALID_1PX_PNG).decode("ascii")
+        row = "OBSERVATION " * 500
+        html = separator.join([
+            "<p>First sheet marker</p>",
+            "",
+            f'<table><tr><td>{row}Final observation</td></tr></table>',
+            f'<img src="data:image/png;base64,{image}" width="120" height="120"><p>Last sheet marker</p>',
+        ])
+        response = self.client.post("/api/export/pdf", json={
+            "title": "Paginated study",
+            "html": html,
+            "editor_pagination": True,
+            "layout_config": {
+                "page": {"size": "A4", "width_mm": 210, "height_mm": 297,
+                         "margins_mm": {"top": 19, "right": 20, "bottom": 25.4, "left": 18}},
+            },
+            "options": {"include_toc": False, "include_header_footer": False},
+        })
+        self.assertEqual(response.status_code, 200, response.get_json(silent=True))
+        with fitz.open(stream=response.data, filetype="pdf") as pdf:
+            self.assertEqual(len(pdf), 4)
+            self.assertAlmostEqual(pdf[0].rect.width, 210 * 72 / 25.4, places=2)
+            self.assertAlmostEqual(pdf[0].rect.height, 297 * 72 / 25.4, places=2)
+            self.assertAlmostEqual(pdf[0].search_for("First sheet marker")[0].x0, 18 * 72 / 25.4, places=1)
+            self.assertEqual(pdf[1].get_text().strip(), "Page 2 of 4")
+            self.assertEqual(pdf[2].get_text().count("OBSERVATION"), 500)
+            self.assertIn("Final observation", " ".join(pdf[2].get_text().split()))
+            self.assertIn("Last sheet marker", pdf[3].get_text())
+            self.assertAlmostEqual(fitz.Rect(pdf[3].get_image_info()[0]["bbox"]).width, 90, places=1)
 
     def test_export_docx_and_pdf_strips_ui_markers_and_applies_template_layout(self):
         dirty_html = """

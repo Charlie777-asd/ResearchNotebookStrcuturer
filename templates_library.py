@@ -31,7 +31,8 @@ TEMPLATES: dict[str, dict] = {
         "short_name": "IEEE-Style",
         "icon": "📄",
         "description": "Double-column engineering/CS layout with numbered sections and bracketed [n] citations.",
-        "compliance_note": "Approximates IEEE Transactions double-column style for DOCX/PDF; not official IEEEtran .cls.",
+        "compliance_note": "IEEE conference draft settings checked against IEEEtran guidance. Confirm the paper size, metadata and layout with your venue.",
+        "guideline_url": "https://conferences.ieeeauthorcenter.ieee.org/write-your-paper/authoring-tools-and-templates/",
         "page": {
             "size": "Letter",
             "width_mm": 215.9,
@@ -48,11 +49,11 @@ TEMPLATES: dict[str, dict] = {
         },
         "layout": {"columns": 2, "column_gap_mm": 4.2},
         "header_footer": {
-            "show_header": True,
-            "header_text": "IEEE-Style Manuscript",
-            "show_footer": True,
+            "show_header": False,
+            "header_text": "",
+            "show_footer": False,
             "footer_text": "",
-            "show_page_numbers": True,
+            "show_page_numbers": False,
             "page_number_position": "center",
         },
         "citation_style": {
@@ -81,7 +82,8 @@ TEMPLATES: dict[str, dict] = {
         "short_name": "APA-Style",
         "icon": "📋",
         "description": "Single-column double-spaced social/behavioral sciences layout with author-date citations.",
-        "compliance_note": "Approximates APA 7th edition manuscript formatting (1-inch margins, 12pt, double-spaced).",
+        "compliance_note": "APA 7 student layout settings verified against the APA setup guide. Review title-page fields, headings and references for the assignment.",
+        "guideline_url": "https://apastyle.apa.org/style-grammar-guidelines/paper-format",
         "page": {
             "size": "Letter",
             "width_mm": 215.9,
@@ -94,16 +96,16 @@ TEMPLATES: dict[str, dict] = {
             "body_size_pt": 12.0,
             "line_spacing": 2.0,
             "paragraph_spacing_pt": 0.0,
-            "heading_sizes_pt": {"h1": 16.0, "h2": 13.0, "h3": 12.0},
+            "heading_sizes_pt": {"h1": 12.0, "h2": 12.0, "h3": 12.0},
         },
         "layout": {"columns": 1, "column_gap_mm": 0.0},
         "header_footer": {
-            "show_header": True,
-            "header_text": "RUNNING HEAD",
+            "show_header": False,
+            "header_text": "",
             "show_footer": False,
             "footer_text": "",
             "show_page_numbers": True,
-            "page_number_position": "right",
+            "page_number_position": "top-right",
         },
         "citation_style": {
             "name": "APA",
@@ -502,6 +504,15 @@ TEMPLATES: dict[str, dict] = {
 def _normalize_template(tpl: dict) -> dict:
     t = deepcopy(tpl)
     t.setdefault("page", {}).setdefault("orientation", "portrait")
+    # Explicit layout semantics travel with the existing registry, including custom overrides.
+    layout = t["layout"]
+    layout.update(title_columns=1, title_page=t["id"] == "apa",
+                  page_break_sections=[section["id"] for section in t["sections"]
+                      if (t["id"] == "thesis" and (section["label"].startswith("Chapter ") or
+                                                  section["id"] in {"references", "appendix"}))
+                      or (t["id"] == "apa" and section["id"] in {"introduction", "references", "appendix"})])
+    if t["id"] == "apa":
+        t["typography"].update(first_line_mm=12.7, reference_hanging_mm=12.7)
     t["preview_outline"] = [s["label"] for s in t.get("sections", [])]
     return t
 

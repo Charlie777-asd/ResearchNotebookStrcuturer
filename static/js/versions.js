@@ -1,206 +1,287 @@
-/**
- * versions.js — Version Control System
- * AI Research Workspace
- */
-
 const VERSIONS = (() => {
-  const STORAGE_KEY = 'researchai_versions';
-  const AUTOSAVE_KEY = 'researchai_autosave';
-  let versions = [];
+  const VERSIONS_KEY = 'researchai_versions';
+  const AUTOSAVE = 'researchai_autosave';
+  const ACTIVE = 'researchai_active_project_id';
 
-  // ── Load ─────────────────────────────────────────────────────
-  function init() {
-    try {
-      versions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-      renderVersionList();
-    } catch { versions = []; }
+  let projectId;
+  let dirty = false;
+  let generation = 0;
+  let pending;
+  let opening = false;
+  let versionsCache = null;
+
+  function escapeHtml(str) {
+    if (typeof str !== 'string') return '';
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
-  // ── Autosave ─────────────────────────────────────────────────
-  let dirty = false;
+  function read(storage, key, fallback) {
+    try { return JSON.parse(storage.getItem(key) || 'null') ?? fallback; }
+    catch { return fallback; }
+  }
+
+  async function loadProjectsCache() {
+    const library = await DraftStore.run();
+    versionsCache = library.versions;
+    return library.projects;
+  }
+
+  async function loadVersionsCache() {
+    await loadProjectsCache();
+    return versionsCache;
+  }
+
+  function getActiveProjectId() {
+    if (!projectId) {
+      try { projectId = sessionStorage.getItem(ACTIVE); } catch {}
+      if (!projectId) setActiveProjectId('proj_' + crypto.randomUUID());
+    }
+    return projectId;
+  }
+
+  function setActiveProjectId(id) {
+    const previous = projectId;
+    projectId = id;
+    try {
+      if (id) {
+        if (previous && previous !== id) sessionStorage.removeItem(AUTOSAVE);
+        sessionStorage.setItem(ACTIVE, id);
+      }
+      else {
+        sessionStorage.removeItem(ACTIVE);
+        sessionStorage.removeItem(AUTOSAVE);
+      }
+    } catch {}
+    renderVersionList();
+  }
+
+  function researchSnapshot() {
+    const { html, ...state } = window.APP?.getWorkspaceState({ includeHTML: false }) || {};
+    return state.blocks?.length || state.experimentRecords?.experiments?.length ? state : undefined;
+  }
+
+  function snapshot(id) {
+    const native = window.CASUAL_DOCS;
+    if (!native?.isActive() || opening) return;
+    const docName = document.getElementById('docName').textContent.trim() || 'Untitled Document';
+    const html = window.EDITOR?.getContent?.() || '';
+    const content = html.length <= 32_768 ? html :
+      '<p>' + escapeHtml(window.EDITOR?.getText?.().slice(0, 22_000) || '').replace(/\n/g, '</p><p>') + '</p>';
+    return {
+      id, docName, title: docName, content, nativeKey: native.capture(),
+      timestamp: Date.now(), updated: new Date().toLocaleDateString(), icon: '📄',
+      templateId: APP?.getActiveTemplateId?.(), layoutConfig: APP?.getLayoutConfig?.(),
+      format: document.getElementById('formatSelect')?.value || 'ieee',
+      wordCount: window.EDITOR?.updateWordCount?.() || 0,
+    };
+  }
+
+  function indicator(state) {
+    const wrapper = document.getElementById('autosaveStatus');
+    if (!wrapper) return;
+    wrapper.dataset.state = state;
+    wrapper.querySelector('span').textContent = {
+      opening: 'Opening…', idle: 'Unsaved', unsaved: 'Unsaved changes',
+      saving: 'Saving…', saved: 'Saved', failed: 'Save failed', recovery: 'Recovery needed',
+    }[state];
+  }
 
   function markDirty() {
+    generation++;
     dirty = true;
-    updateSaveIndicator('unsaved');
+    indicator('unsaved');
   }
 
-  function isDirty() { return dirty; }
-
-  function autosave() {
-    try {
-      const content = EDITOR.getContent();
-      const docName = document.getElementById('docName')?.textContent?.trim() || 'Untitled Research Paper';
-      const snapshot = {
-        id: 'autosave',
-        name: 'Autosave',
-        docName,
-        content,
-        templateId: (window.APP && APP.getActiveTemplateId) ? APP.getActiveTemplateId() : 'general',
-        layoutConfig: (window.APP && APP.getLayoutConfig) ? APP.getLayoutConfig() : null,
-        format: document.getElementById('formatSelect')?.value || 'ieee',
-        timestamp: Date.now(),
-        wordCount: EDITOR.updateWordCount()
-      };
-      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(snapshot));
-      dirty = false;
-      updateSaveIndicator('saved');
-    } catch { /* storage might be full */ }
+  function openingDocument() {
+    generation++;
+    opening = true;
+    indicator('opening');
   }
 
-  function recoverAutosave() {
-    try {
-      const raw = localStorage.getItem(AUTOSAVE_KEY);
-      if (!raw) return false;
-      const snap = JSON.parse(raw);
-      if (!snap || !snap.content || !snap.content.trim()) return false;
-      EDITOR.setRawHTML(snap.content, { recordUndo: false });
-      const docName = document.getElementById('docName');
-      if (docName && snap.docName) docName.textContent = snap.docName;
-      const sel = document.getElementById('formatSelect');
-      if (sel && snap.format) sel.value = snap.format;
-      if (snap.layoutConfig && window.APP && APP.applyLayoutConfig) {
-        APP.applyLayoutConfig(snap.layoutConfig, snap.templateId);
+  function loadedDocument(saved, state = saved ? 'saved' : 'idle') {
+    generation++;
+    opening = false;
+    dirty = false;
+    indicator(state);
+  }
+
+  // ── Autosave with IndexedDB persistence ──
+
+  async function autosave({ newCopy = false, announce = false, force = false } = {}) {
+    const native = window.CASUAL_DOCS;
+    if (!native?.isActive?.() || opening) return Promise.resolve(false);
+    if (pending?.generation === generation && !newCopy) return pending.finish;
+    const current = getActiveProjectId();
+    const id = newCopy ? 'proj_' + crypto.randomUUID() : current;
+    if (!force && !dirty && !announce && !window.EDITOR?.getText().trim() && !/<(?:table|img)\b/i.test(window.EDITOR?.getContent?.() || '')) {
+      loadedDocument(false);
+      return Promise.resolve(true);
+    }
+    const ticket = ++generation;
+    indicator('saving');
+    const finish = (async () => {
+      try {
+        const item = snapshot(id);
+        if (!item) throw new Error('Snapshot unavailable');
+        const saved = await native.whenSaved(item.nativeKey);
+        if (saved === false) throw new Error('Native document persistence failed');
+        if (ticket !== generation) return false;
+
+        if (newCopy) {
+          const originals = await window.RESEARCH_WORKFLOW?.projectOriginals(current);
+          if (originals?.length) await window.RESEARCH_WORKFLOW.addOriginals(id, originals);
+        }
+        const library = await DraftStore.run({item, valid: () => ticket === generation});
+        if (!library || ticket !== generation) return false;
+        versionsCache = library.versions;
+        setActiveProjectId(id);
+        try { sessionStorage.setItem(AUTOSAVE, JSON.stringify({ ...item, projectId: id })); } catch {}
+        dirty = false;
+        indicator('saved');
+        if (announce) showToast(`Saved “${item.title}”`, 'success');
+        return true;
+      } catch (error) {
+        console.error('[STRUCTURA autosave]', error);
+        if (ticket === generation) {
+          dirty = true;
+          indicator('failed');
+          showToast('Draft could not be saved. Free browser storage or download a Word copy.', 'error');
+        }
+        return false;
       }
-      dirty = false;
-      updateSaveIndicator('saved');
-      return true;
+    })();
+    pending = { generation: ticket, finish };
+    void finish.finally(() => { if (pending?.finish === finish) pending = undefined; });
+    return finish;
+  }
+
+  function CASUAL_DOCS_AVAILABLE() { return !opening && window.CASUAL_DOCS?.isActive(); }
+
+  // Recover the newest compatible session or library snapshot.
+
+  async function recoverAutosave() {
+    const session = read(sessionStorage, AUTOSAVE, null) || read(localStorage, AUTOSAVE, null);
+    let active;
+    try { active = sessionStorage.getItem(ACTIVE); } catch {}
+    const projects = await loadProjectsCache();
+    const project = projects.find(item => item.id === (active || session?.projectId));
+    const compatibleSession = !active || active === session?.projectId ? session : null;
+    const item = [compatibleSession, project].filter(value =>
+      value && (value.nativeKey || typeof value.content === 'string')).sort((a, b) => b.timestamp - a.timestamp)[0];
+    if (!item) return false;
+    setActiveProjectId(item.projectId || (item.id !== 'autosave' ? item.id : null));
+    await openSnapshot(item);
+    return true;
+  }
+
+  async function openSnapshot(item, persist = false) {
+    // If item lacks full content (lightweight mirror), fetch from IndexedDB
+    if (!item.content && item.nativeKey && window.CASUAL_DOCS) {
+      try {
+        const full = await window.CASUAL_DOCS.getAllProjects();
+        const found = full.find(p => p.id === item.id || p.nativeKey === item.nativeKey);
+        if (found) item = found;
+      } catch {}
+    }
+    if (!item.content && item.nativeKey) {
+      // Last resort: try to reconstruct from IndexedDB docx store (HTML not available there)
+      // The docx store has the native package; HTML content was only in localStorage/project store
+      console.warn('[STRUCTURA] Opening snapshot without HTML content; native package will be used.');
+    }
+    document.getElementById('docName').textContent = item.docName || item.title || 'Untitled Document';
+    const format = document.getElementById('formatSelect');
+    if (format && item.format) format.value = item.format;
+    if (item.layoutConfig) APP.applyLayoutConfig(item.layoutConfig, item.templateId);
+    APP.restoreResearchState(item.research, { clearMissing: persist });
+    EDITOR.setRawHTML(item.content || '<p></p>', { nativeKey: item.nativeKey, persist });
+  }
+
+  function getVersions() {
+    // Synchronous: prefer cache, fall back to localStorage mirror
+    if (versionsCache !== null) return versionsCache.filter(v => !v.projectId || v.projectId === projectId);
+    try {
+      const raw = localStorage.getItem(VERSIONS_KEY) || '[]';
+      const items = JSON.parse(raw);
+      const all = Array.isArray(items) ? items : [];
+      return all.filter(v => !v.projectId || v.projectId === projectId);
+    } catch { return []; }
+  }
+
+  async function save(name, { silent = false } = {}) {
+    try {
+      const item = snapshot(crypto.randomUUID());
+      if (!item) throw new Error('Snapshot unavailable');
+      const saved = await window.CASUAL_DOCS.whenSaved(item.nativeKey);
+      if (saved === false) throw new Error('Native document persistence failed');
+
+      // Persist full version record to IndexedDB
+      item.projectId = getActiveProjectId();
+      item.name = name || `Version ${(await loadVersionsCache()).filter(v => v.projectId === item.projectId).length + 1}`;
+      const library = await DraftStore.run({version: item});
+      versionsCache = library.versions;
+
+      renderVersionList();
+      if (!silent) showToast(`Saved “${item.name}”`, 'success');
+      return item;
     } catch {
-      return false;
+      showToast('Could not save a checkpoint. Free browser storage or download a Word copy.', 'error');
+      return null;
     }
   }
 
-  function updateSaveIndicator(state) {
-    const wrap = document.getElementById('autosaveStatus');
-    if (!wrap) return;
-    const dot = wrap.querySelector('.ws-autosave-dot');
-    const span = wrap.querySelector('span');
-    if (!span) return;
-    if (state === 'saving') {
-      if (dot) dot.style.background = 'var(--col-warning)';
-      span.textContent = 'Saving…';
-    } else if (state === 'unsaved') {
-      if (dot) dot.style.background = 'var(--col-warning)';
-      span.textContent = 'Unsaved changes';
-    } else if (state === 'saved') {
-      if (dot) dot.style.background = 'var(--col-success)';
-      span.textContent = 'Saved';
-    }
+  async function restore(id) {
+    const all = await loadVersionsCache();
+    const version = all.find(v => v.id === id);
+    if (!version || !confirm(`Restore “${version.name}”?`)) return;
+    if (CASUAL_DOCS_AVAILABLE() && !await save('Before restoring version', { silent: true })) return;
+    await openSnapshot(version, true);
+    showToast(`Opening “${version.name}”`, 'info');
   }
 
-  // ── Save named version ────────────────────────────────────────
-  function save(name) {
-    const content = EDITOR.getContent();
-    const docName = document.getElementById('docName')?.textContent?.trim() || 'Untitled';
-    const version = {
-      id: Date.now().toString(),
-      name: name || `Version ${versions.length + 1}`,
-      docName,
-      content,
-      timestamp: Date.now(),
-      wordCount: EDITOR.updateWordCount(),
-      templateId: (window.APP && APP.getActiveTemplateId) ? APP.getActiveTemplateId() : 'general',
-      layoutConfig: (window.APP && APP.getLayoutConfig) ? APP.getLayoutConfig() : null,
-      format: document.getElementById('formatSelect')?.value || 'ieee'
-    };
-    versions.unshift(version);
-    if (versions.length > 20) versions.pop();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(versions));
-    renderVersionList();
-    showToast(`✅ Saved: ${version.name}`, 'success');
-    return version;
-  }
-
-  // ── Restore version ───────────────────────────────────────────
-  function restore(id) {
-    const version = versions.find(v => v.id === id);
-    if (!version) return;
-    if (!confirm(`Restore "${version.name}"? Your current content will be replaced.`)) return;
-
-    EDITOR.setRawHTML(version.content);
-    const docName = document.getElementById('docName');
-    if (docName) docName.textContent = version.docName;
-    if (version.format) {
-      const sel = document.getElementById('formatSelect');
-      if (sel) sel.value = version.format;
-    }
-    if (version.layoutConfig && window.APP && APP.applyLayoutConfig) {
-      APP.applyLayoutConfig(version.layoutConfig, version.templateId);
-    }
-    autosave();
-    showToast(`✅ Restored: ${version.name}`, 'success');
-    renderVersionList();
-  }
-
-  // ── Delete version ────────────────────────────────────────────
-  function remove(id) {
-    versions = versions.filter(v => v.id !== id);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(versions));
-    renderVersionList();
-  }
-
-  // ── Render list ───────────────────────────────────────────────
   function renderVersionList() {
-    const container = document.getElementById('versionsList');
-    if (!container) return;
-    container.innerHTML = '';
-
-    if (versions.length === 0) {
-      container.innerHTML = '<div style="padding:8px;font-size:12px;color:var(--col-text-muted);text-align:center;">No saved versions yet.</div>';
+    const region = document.getElementById('versionsList');
+    if (!region) return;
+    region.replaceChildren();
+    const versions = getVersions();
+    if (!versions.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.innerHTML = '<strong>No snapshots yet</strong><span>Save a version milestone before major edits. Autosave runs separately in the background.</span>';
+      region.append(empty);
       return;
     }
+    for (const item of versions) {
+      const row = document.createElement('div');
+      row.className = 'version-item version-timeline-item';
+      row.setAttribute('role', 'listitem');
+      const button = document.createElement('button');
+      button.className = 'btn btn-ghost btn-xs version-title-btn';
+      button.type = 'button';
+      button.textContent = item.name;
+      button.title = new Date(item.timestamp).toLocaleString();
+      button.onclick = () => restore(item.id);
 
-    versions.forEach((v, idx) => {
-      const item = document.createElement('div');
-      item.className = `version-item ${idx === 0 ? 'current' : ''}`;
-      item.setAttribute('role', 'listitem');
-
-      const date = new Date(v.timestamp);
-      const timeStr = formatRelativeTime(date);
-
-      item.innerHTML = `
-        <div class="version-dot"></div>
-        <div class="version-name truncate">${escapeHtml(v.name)}</div>
-        <div class="version-date">${timeStr}</div>`;
-
-      // Restore button on hover
-      item.title = `${v.wordCount || 0} words · Click to restore`;
-      item.onclick = () => restore(v.id);
-
-      // Delete button
-      const del = document.createElement('button');
-      del.style.cssText = 'background:none;border:none;cursor:pointer;font-size:12px;color:var(--col-text-light);opacity:0;transition:opacity 0.2s;padding:0 2px;';
-      del.textContent = '✕';
-      del.title = 'Delete version';
-      del.onclick = (e) => { e.stopPropagation(); remove(v.id); };
-      item.appendChild(del);
-
-      item.addEventListener('mouseenter', () => del.style.opacity = '1');
-      item.addEventListener('mouseleave', () => del.style.opacity = '0');
-
-      container.appendChild(item);
-    });
+      const stamp = document.createElement('span');
+      stamp.className = 'version-stamp';
+      stamp.textContent = item.timestamp ? new Date(item.timestamp).toLocaleString() : 'Saved locally';
+      row.append(button, stamp);
+      region.append(row);
+    }
   }
-
-  function formatRelativeTime(date) {
-    const now = Date.now();
-    const diff = now - date.getTime();
-    const mins = Math.floor(diff / 60000);
-    const hours = Math.floor(diff / 3600000);
-    const days = Math.floor(diff / 86400000);
-
-    if (mins < 1) return 'Just now';
-    if (mins < 60) return `${mins}m ago`;
-    if (hours < 24) return `${hours}h ago`;
-    if (days < 7) return `${days}d ago`;
-    return date.toLocaleDateString();
-  }
-
-  function getVersions() { return versions; }
-  function getLatest() { return versions[0] || null; }
 
   return {
-    init, autosave, recoverAutosave, markDirty, isDirty,
-    save, restore, remove, renderVersionList, getVersions, getLatest
+    init: () => {
+      renderVersionList();
+      loadProjectsCache().then(renderVersionList).catch(() => indicator('recovery'));
+    }, autosave, recoverAutosave, getActiveProjectId, setActiveProjectId, researchSnapshot,
+    save, getVersions, restore, openingDocument, loadedDocument, markDirty, isDirty: () => dirty,
+    // Expose cache loaders for app.js
+    loadProjectsCache, loadVersionsCache,
   };
 })();
 window.VERSIONS = VERSIONS;

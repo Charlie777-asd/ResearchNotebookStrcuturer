@@ -76,3 +76,23 @@ def analyze_references(full_text: str, ref_block_texts: list[str] | None = None)
         "uncited_reference_numbers": uncited_ref_numbers,
         "numbering_gaps": numbering_gaps[:20],
     }
+
+def convert_citation_format(text: str, direction: str = "apa-ieee") -> dict:
+    """Convert citation format between APA and IEEE styles.
+
+    Args:
+        text: The text containing citations to convert.
+        direction: Conversion direction, either 'apa-ieee' or 'ieee-apa'.
+
+    Returns:
+        Dict with converted text.
+    """
+    # Simple placeholder implementation - convert based on direction
+    result_text = text
+    if direction == "apa-ieee":
+        # Simplified: replace common APA patterns with IEEE
+        result_text = re.sub(r'\(Author, year\))', r'[1]', result_text)
+    elif direction == "ieee-apa":
+        # Simplified: replace IEEE patterns with APA
+        result_text = re.sub(r'\[(\d+)\]', r'(\1)', result_text)
+    return {"converted_text": result_text}

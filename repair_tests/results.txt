@@ -1,0 +1,23 @@
+test_absolute (test_cyber_evidence.CyberEvidence.test_absolute) ... ok
+test_attributes (test_cyber_evidence.CyberEvidence.test_attributes) ... ok
+test_count (test_cyber_evidence.CyberEvidence.test_count) ... ok
+test_edit (test_cyber_evidence.CyberEvidence.test_edit) ... ok
+test_epochs (test_cyber_evidence.CyberEvidence.test_epochs) ... ok
+test_min (test_cyber_evidence.CyberEvidence.test_min) ... ok
+test_model (test_cyber_evidence.CyberEvidence.test_model) ... ok
+test_multi (test_cyber_evidence.CyberEvidence.test_multi) ... ok
+test_relative (test_cyber_evidence.CyberEvidence.test_relative) ... ok
+test_resources (test_cyber_evidence.CyberEvidence.test_resources) ... ok
+test_roles (test_cyber_evidence.CyberEvidence.test_roles) ... ok
+test_training (test_cyber_evidence.CyberEvidence.test_training) ... ok
+test_counts (test_evidence_standalone.EvidenceTests.test_counts) ... ok
+test_explicit_values (test_evidence_standalone.EvidenceTests.test_explicit_values) ... ok
+test_no_nearby_number (test_evidence_standalone.EvidenceTests.test_no_nearby_number) ... ok
+test_percentage_points (test_evidence_standalone.EvidenceTests.test_percentage_points) ... ok
+test_roles (test_evidence_standalone.EvidenceTests.test_roles) ... ok
+test_table_identity (test_evidence_standalone.EvidenceTests.test_table_identity) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.071s
+
+OK

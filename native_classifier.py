@@ -29,7 +29,7 @@ def classify_source_blocks_native(
     template: dict,
     config: dict | None = None,
 ) -> dict:
-    """Delegate directly to RLE's 8-stage hybrid classification pipeline (MiniLM + Rules + TF-IDF)."""
+    """Infer academic roles, then organize the source through the template planner."""
     return classify_blocks_rle(blocks, template, config=config)
 
 

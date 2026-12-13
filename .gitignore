@@ -38,9 +38,28 @@ Thumbs.db
 # ── Logs / temp ──────────────────────────────────────────────────────────────
 *.log
 *.tmp
+*.bak
+/tmp/
+/tmp*/
+/output/
+!/output/CMDS-verification.md
+/artifacts/
+/backups/
+server.log
+.freebuff/
+.kilo/
+.loopcode/
 
 # ── Local Model Weights & RLE Caches (Never commit) ─────────────────────────
 models/
 *.onnx
 *.gguf
 .rle_cache/
+.mypy_cache/
+.pytest_cache/
+node_modules/
+frontend/casual-docs/node_modules/
+web-build/
+release-verification/
+
+/STRUCTURA-RELEASE-DAY-PACK (1)/

@@ -34,6 +34,7 @@ def generate_improvement_plan(
             cat = "recommended_improvements"
         categories[cat].append({
             "id": f"plan_{idx + 1}_{issue.get('code', 'item')}",
+            "code": issue.get("code", "item"),
             "title": issue.get("title") or issue.get("code", "Issue"),
             "description": issue.get("message", ""),
             "severity": issue.get("severity", "info"),
@@ -43,15 +44,75 @@ def generate_improvement_plan(
             "source": "native_validator",
         })
 
+    # SDI-derived completeness, conflicts and review items. These are additive to
+    # the native validator and never fabricate missing content.
+    try:
+        from research_engine.intelligence.sdi import build_sdi
+
+        sdi = (mapping_result or {}).get("sdi") or (
+            build_sdi(blocks or [], template, mapping_result or {}) if (blocks or (mapping_result or {}).get("assignments")) else {}
+        )
+    except Exception:  # noqa: BLE001
+        sdi = {}
+
+    existing_codes = {str(item.get("code", "")) for cat in categories.values() for item in cat if item.get("code")}
+    if "missing_required_sections" not in existing_codes:
+        for section in sdi.get("sections", []):
+            if section.get("required") and not section.get("present"):
+                key = f"sdi_missing_{section.get('section_id')}"
+                categories["critical_issues"].append({
+                    "id": key,
+                    "code": "missing_required_sections",
+                    "title": f"Missing required section: {section.get('label')}",
+                    "description": "No source content is mapped to this required template section.",
+                    "severity": "critical",
+                    "location": section.get("label"),
+                    "resolution": "Add or map source content, or confirm the section is intentionally empty.",
+                    "expected_effect": "Completes the template's required structure.",
+                    "source": "sdi",
+                })
+
+    review = sdi.get("review") or {}
+    if review.get("ambiguous_ids") and "ambiguous_blocks" not in existing_codes:
+        categories["recommended_improvements"].append({
+            "id": "sdi_ambiguous_blocks",
+            "code": "ambiguous_blocks",
+            "title": f"{len(review['ambiguous_ids'])} ambiguous block(s) need review",
+            "description": "These blocks have competing section evidence and were retained for manual review.",
+            "severity": "warning",
+            "location": ", ".join(review["ambiguous_ids"][:8]),
+            "resolution": "Assign each block to the correct section in the editor.",
+            "expected_effect": "Removes ambiguity without losing source content.",
+            "source": "sdi",
+        })
+    if review.get("unassigned_ids") and "unassigned_blocks" not in existing_codes:
+        categories["recommended_improvements"].append({
+            "id": "sdi_unassigned_blocks",
+            "code": "unassigned_blocks",
+            "title": f"{len(review['unassigned_ids'])} unassigned block(s)",
+            "description": "Source content is preserved but not mapped to a template section.",
+            "severity": "warning",
+            "location": ", ".join(review["unassigned_ids"][:8]),
+            "resolution": "Map or intentionally exclude each block.",
+            "expected_effect": "Ensures no source content is silently lost.",
+            "source": "sdi",
+        })
+    conflicts = [record for record in sdi.get("evidence", []) if record.get("conflict")]
+    if conflicts and "conflicting_evidence" not in existing_codes:
+        categories["critical_issues"].append({
+            "id": "sdi_conflicting_evidence",
+            "code": "conflicting_evidence",
+            "title": f"{len(conflicts)} conflicting numerical evidence item(s)",
+            "description": "The same metric has different values in the source; both are retained for verification.",
+            "severity": "critical",
+            "location": ", ".join(sorted({str(c.get('metric')) for c in conflicts})),
+            "resolution": "Verify which measurement is final before publication.",
+            "expected_effect": "Prevents publishing conflicting numbers.",
+            "source": "sdi",
+        })
+
     qwen_summary = ""
     qwen_meta = {"used_qwen": False}
-    if use_qwen and issues and MODEL_MANAGER.has_qwen_files() and not MODEL_MANAGER._qwen_disabled_reason:
-        bullet_list = "\n".join(f"- [{i.get('severity')}] {i.get('title')}: {i.get('message')}" for i in issues[:8])
-        sys_p = "Summarize these native document validation findings into 2 concise, helpful sentences without inventing any new issues."
-        q_txt, _, q_meta = MODEL_MANAGER.generate_qwen_text(sys_p, bullet_list, max_tokens=160)
-        qwen_meta = q_meta
-        if q_txt:
-            qwen_summary = q_txt
 
     return {
         "template_id": template.get("id"),

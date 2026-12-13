@@ -1,0 +1,206 @@
+{
+  "development_target_passages": [
+    2000,
+    5000
+  ],
+  "independent_test_target_passages": [
+    1000,
+    2000
+  ],
+  "per_source_fields": [
+    "id",
+    "title",
+    "authors",
+    "doi",
+    "source_url",
+    "acquisition_url",
+    "acquired_at_utc",
+    "license_url",
+    "raw_sha256",
+    "annotation_method",
+    "family_id",
+    "split"
+  ],
+  "prepared_snapshot": "output/v8/corpus/prepared",
+  "public_corpus_package": {
+    "path": "output/v8/structura-v8-public-corpus.zip",
+    "sha256": "0ba9145eeba97a27c2d5f6531b915ed374c9c2ac8726ac0b54db9196996b9c0e"
+  },
+  "realization": {
+    "exact_duplicate_passages_excluded": 161,
+    "licenses": {
+      "https://creativecommons.org/licenses/by/3.0/": 10,
+      "https://creativecommons.org/licenses/by/4.0/": 707,
+      "https://creativecommons.org/publicdomain/zero/1.0/": 2
+    },
+    "paraphrase_audit": "pending",
+    "reviewed_final_passages": 0,
+    "source_count": 719,
+    "source_manifest_sha256": "4e9b2e5606d42a600b2e3ccd3524c4cb9c044fd6d716cf1d3d368aa4ebe03fd7",
+    "splits": {
+      "dev": {
+        "disciplines": {
+          "architecture": 243,
+          "astronomy": 186,
+          "civil_engineering": 225,
+          "economics": 244,
+          "education": 303,
+          "energy_systems": 413,
+          "environmental_science": 230,
+          "geoscience": 272,
+          "linguistics": 485,
+          "materials_science": 219,
+          "mathematics": 218,
+          "physical_chemistry": 213,
+          "psychology": 240,
+          "social_science": 289,
+          "transportation": 399
+        },
+        "documents": 75,
+        "families": 75,
+        "label_counts": {
+          "unlabelled": 4179
+        },
+        "passages": 4179,
+        "sha256": "b486e99f80de978060f348012ca4caf8beeebbdab44c2bb9ab901f2d38df38fc"
+      },
+      "test": {
+        "disciplines": {
+          "architecture": 333,
+          "astronomy": 321,
+          "civil_engineering": 173,
+          "economics": 230,
+          "education": 253,
+          "energy_systems": 292,
+          "environmental_science": 258,
+          "geoscience": 220,
+          "linguistics": 211,
+          "materials_science": 182,
+          "mathematics": 275,
+          "physical_chemistry": 185,
+          "psychology": 247,
+          "social_science": 228,
+          "transportation": 275
+        },
+        "documents": 75,
+        "families": 75,
+        "label_counts": {
+          "unlabelled": 3683
+        },
+        "passages": 3683,
+        "sha256": "35a6b3e04c5b6ab4f335c67154b8cbe0fd98779422d6121c1084a9b5b7d0cd48"
+      },
+      "train": {
+        "disciplines": {
+          "architecture": 1865,
+          "astronomy": 1969,
+          "civil_engineering": 2080,
+          "economics": 2119,
+          "education": 2169,
+          "energy_systems": 2705,
+          "environmental_science": 1757,
+          "geoscience": 1845,
+          "linguistics": 2136,
+          "materials_science": 1648,
+          "mathematics": 2118,
+          "physical_chemistry": 1677,
+          "psychology": 2106,
+          "social_science": 1860,
+          "transportation": 2464
+        },
+        "documents": 569,
+        "families": 569,
+        "label_counts": {
+          "background_motivation": 2684,
+          "conclusion": 750,
+          "data_collection": 68,
+          "dataset_preparation": 23,
+          "evaluation_methodology": 13,
+          "experimental_results": 390,
+          "future_work": 29,
+          "interpretation": 1223,
+          "limitations": 103,
+          "literature_related_work": 116,
+          "non_academic": 398,
+          "references": 2280,
+          "research_objectives": 21,
+          "training_experimental_procedure": 286,
+          "unlabelled": 22134
+        },
+        "passages": 30518,
+        "sha256": "56deb61abbd0f60b46fe43e9a892d401684a6a63644be2d544cb9609ea83a413"
+      }
+    }
+  },
+  "reviewed_development_passages": 0,
+  "sealed_final_passages": 0,
+  "source_document_ledger": "output/v8/corpus/prepared/source-documents.jsonl",
+  "sources": [
+    {
+      "discovery": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "eligible_stage": "train, weak-label review queues, candidate independent sourcing",
+      "id": "pmc-open-access",
+      "rights": "Recorded explicit per-article CC BY 1.0–4.0 or CC0 1.0 URLs. Original attribution retained.",
+      "source": "https://pmc.ncbi.nlm.nih.gov/tools/pmcaws/",
+      "status": "included when the stored XML passes verification"
+    },
+    {
+      "id": "pubmed-rct",
+      "rights": "Public benchmark origin reviewed. Underlying abstracts lack per-item verified reuse rights in the local copy.",
+      "source": "https://github.com/Franck-Dernoncourt/pubmed-rct",
+      "status": "excluded"
+    },
+    {
+      "id": "csabstruct",
+      "rights": "Repository Apache-2.0 notice observed. The individual abstract text was not independently cleared.",
+      "source": "https://github.com/allenai/sequential_sentence_classification",
+      "status": "excluded"
+    },
+    {
+      "id": "scicite",
+      "notes": "Citation-intent supervision differs from primary passage roles.",
+      "rights": "Repository Apache-2.0 notice observed. Citation snippets have no V8 source-level redistribution attestation.",
+      "source": "https://github.com/allenai/scicite",
+      "status": "excluded"
+    },
+    {
+      "id": "arxiv",
+      "rights": "Exact per-version CC BY or CC0 required. Default arXiv distribution license is not sufficient for this corpus.",
+      "source": "https://info.arxiv.org/help/license/index.html",
+      "status": "investigated, not imported"
+    },
+    {
+      "archive_bytes": 1009309999,
+      "archive_sha256": "5317d628f09690207cbc68adc12d21c94d8fbeec6a1d106663cda9577f901249",
+      "doi": "10.17632/zm33cdndxs.1",
+      "id": "elsevier-oa-cc-by",
+      "rights": "Publisher dataset declared CC BY 4.0.",
+      "source": "https://elsevier.digitalcommonsdata.com/datasets/zm33cdndxs/1",
+      "status": "archive blocked; non-imported alternative"
+    },
+    {
+      "id": "protocols-io",
+      "rights": "Public published protocols are CC BY. Access and rights checks apply separately to each record and linked material.",
+      "source": "https://www.protocols.io/help/getting-started/understanding-public-and-private-content-on-protoc",
+      "status": "investigated, not imported"
+    },
+    {
+      "eligible_stage": "training only",
+      "id": "structura-supplement",
+      "notes": "141 original authored examples. The prior 59-passage regression set is excluded.",
+      "rights": "Repository AGPLv3.",
+      "source": "data/academic-model/corpus.txt",
+      "status": "optional, only original training split"
+    }
+  ],
+  "status": "corpus prepared; independent annotation pending",
+  "train_target_passages": [
+    20000,
+    50000
+  ],
+  "version": "structura-v8-1",
+  "workflow_package": {
+    "path": "output/v8/structura-v8-workflow.zip",
+    "sha256": "87902ae2bc3b4b724c9d44c182af3999be94c60c5a330cbad551f44019fa703f"
+  }
+}

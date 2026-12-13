@@ -3,28 +3,23 @@
 
 <head>
   <meta charset="UTF-8">
+  <meta name="theme-color" content="#F3EFE6">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description"
-    content="ResearchAI Workspace — Integrated Google Docs-inspired editor for structured research manuscripts.">
-  <title>ResearchAI Workspace</title>
-  <link rel="icon" type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563EB'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='34' fill='white'%3E%E2%9A%9B%3C/text%3E%3C/svg%3E">
+    content="Order in every idea. A source-first workspace for research manuscripts.">
+  <title>STRUCTURA Workspace</title>
+  <link rel="icon" type="image/svg+xml" href="static/images/mark.svg">
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
-    rel="stylesheet">
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.6.0/jspdf.plugin.autotable.min.js"
-    defer></script>
 
   <link rel="stylesheet" href="static/css/styles.css">
+  <link rel="stylesheet" href="static/casual-docs/dist/editor.css">
+  <meta name="research-api-origin" content="">
   <link rel="stylesheet" href="static/css/workspace.css">
+  <link rel="stylesheet" href="static/css/editorial.css">
+  <style id="editorPrintPage">@page { size: A4; margin: 0; }</style>
 </head>
 
-<body>
+<body class="workspace-page">
   <div class="workspace-shell left-collapsed right-collapsed" id="workspaceShell">
 
     <!-- ══════════════════════════════════════════════════════════
@@ -32,9 +27,9 @@
   ═══════════════════════════════════════════════════════════ -->
     <header class="ws-top-chrome" role="banner">
       <div class="ws-header">
-        <a href="/" class="ws-logo" aria-label="ResearchAI Home">
-          <div class="ws-logo-icon" aria-hidden="true">⚛</div>
-          <span class="ws-logo-text">Research<span>AI</span></span>
+        <a href="/?from=workspace" class="ws-logo" aria-label="STRUCTURA Home">
+          <div class="ws-logo-icon"><img src="/static/images/mark.svg" alt="" width="34" height="34"></div>
+          <span class="ws-logo-text">STRUCTURA</span>
         </a>
 
         <div class="ws-divider" aria-hidden="true"></div>
@@ -44,32 +39,31 @@
 
         <div class="ws-autosave" id="autosaveStatus" aria-live="polite">
           <div class="ws-autosave-dot"></div>
-          <span>Saved</span>
+          <span>Autosave</span>
         </div>
 
         <div class="ws-header-actions">
           <button class="btn btn-ghost btn-xs ws-collapse-btn" id="toggleLeftSidebarBtn"
             onclick="APP.toggleSidebar('left')" title="Toggle Outline, Sources &amp; Validation (Ctrl+\)"
-            aria-label="Toggle left sidebar" aria-expanded="false">◧ Outline</button>
+            aria-label="Toggle left sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#outline"/></svg></button>
           <button class="btn btn-ghost btn-xs ws-collapse-btn" id="toggleRightSidebarBtn"
             onclick="APP.toggleSidebar('right')" title="Toggle Research &amp; Page Panels"
-            aria-label="Toggle right sidebar" aria-expanded="false">◨ Panels</button>
+            aria-label="Toggle right sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#panel"/></svg></button>
           <button class="btn btn-secondary btn-xs ws-collapse-btn" id="toggleAiDockBtn" onclick="APP.toggleAiDock()"
-            title="Toggle Optional Integrated AI Dock" aria-label="Toggle AI Dock" aria-expanded="false">💬 AI
-            Dock</button>
+            title="Toggle Optional Integrated AI Dock" aria-label="Toggle AI Dock" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#chat"/></svg> <span>Ask</span></button>
 
           <button class="btn btn-ghost btn-sm ws-mobile-toggle" id="mobileLeftBtn"
             onclick="APP.toggleMobilePanel('left')" aria-label="Toggle outline sidebar" aria-expanded="false"
-            aria-controls="wsLeftSidebar">☰ Outline</button>
+            aria-controls="wsLeftSidebar"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#outline"/></svg></button>
 
           <button class="btn btn-primary btn-sm" id="headerExportBtn" onclick="APP.openExportModal()"
             aria-label="Export document">
-            Export
+            <svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#download"/></svg> <span>Export</span>
           </button>
 
           <button class="btn btn-ghost btn-sm ws-mobile-toggle" id="mobileRightBtn"
             onclick="APP.toggleMobilePanel('right')" aria-label="Toggle research panels &amp; AI Dock"
-            aria-expanded="false" aria-controls="wsRightSidebar">Panels</button>
+            aria-expanded="false" aria-controls="wsRightSidebar"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#panel"/></svg></button>
         </div>
       </div>
 
@@ -83,31 +77,15 @@
             <button onclick="APP.openRecentModal()" role="menuitem">📂 Open Saved or Example…</button>
             <button onclick="APP.triggerImportDocument()" role="menuitem">📥 Import Existing Document…</button>
             <div class="menu-sep"></div>
-            <button onclick="APP.saveVersion(); APP.closeMenus()" role="menuitem">💾 Save Version Snapshot
-              (Ctrl+S)</button>
-            <button onclick="APP.openExportModal(); APP.closeMenus()" role="menuitem">📤 Export (PDF / DOCX / RTF /
-              MD)…</button>
+            <button onclick="APP.saveDraft({ asCopy: false })" role="menuitem">💾 Save to My Documents (Ctrl+S)</button>
+            <button onclick="APP.saveDraft({ asCopy: true })" role="menuitem">📑 Save As New Copy…</button>
+            <button onclick="APP.saveVersion(); APP.closeMenus()" role="menuitem">🕒 Save Version Snapshot…</button>
+            <button onclick="APP.renameDocumentPrompt()" role="menuitem">✏️ Rename Document</button>
+            <button onclick="APP.returnToWorkflow()" role="menuitem">Back to source review</button>
             <div class="menu-sep"></div>
             <button onclick="APP.openPageSetupPanel(); APP.closeMenus()" role="menuitem">📐 Page Setup &amp;
               Margins…</button>
             <button onclick="APP.printDocument(); APP.closeMenus()" role="menuitem">🖨 Print (Ctrl+P)</button>
-          </div>
-        </div>
-
-        <div class="menu-item">
-          <button class="menu-trigger" role="menuitem" aria-haspopup="true"
-            onclick="APP.toggleMenu('menu-edit', this)">Edit</button>
-          <div class="menu-dropdown" id="menu-edit" role="menu">
-            <button onclick="EDITOR.undo(); APP.closeMenus()" role="menuitem">↩ Undo (Ctrl+Z)</button>
-            <button onclick="EDITOR.redo(); APP.closeMenus()" role="menuitem">↪ Redo (Ctrl+Y)</button>
-            <div class="menu-sep"></div>
-            <button onclick="EDITOR.clipboardCut(); APP.closeMenus()" role="menuitem">✂ Cut (Ctrl+X)</button>
-            <button onclick="EDITOR.clipboardCopy(); APP.closeMenus()" role="menuitem">📋 Copy (Ctrl+C)</button>
-            <button onclick="EDITOR.clipboardPaste(); APP.closeMenus()" role="menuitem">📌 Paste (Ctrl+V)</button>
-            <button onclick="EDITOR.selectAll(); APP.closeMenus()" role="menuitem">⬚ Select All (Ctrl+A)</button>
-            <div class="menu-sep"></div>
-            <button onclick="EDITOR.toggleFindBar(); APP.closeMenus()" role="menuitem">🔍 Find &amp; Replace
-              (Ctrl+F)</button>
           </div>
         </div>
 
@@ -120,15 +98,8 @@
             <button onclick="APP.toggleSidebar('right'); APP.closeMenus()" role="menuitem">◨ Toggle Research
               Panels</button>
             <button onclick="APP.toggleAiDock(); APP.closeMenus()" role="menuitem">💬 Toggle AI Dock</button>
-            <button onclick="APP.toggleRuler(); APP.closeMenus()" role="menuitem">📏 Toggle Ruler</button>
-            <button onclick="APP.togglePrintPreview(); APP.closeMenus()" role="menuitem">📄 Print Preview Mode</button>
             <button onclick="APP.toggleFullscreen(); APP.closeMenus()" role="menuitem">⛶ Full Screen</button>
             <div class="menu-sep"></div>
-            <button onclick="EDITOR.setZoom(0.75); APP.closeMenus()" role="menuitem">Zoom 75%</button>
-            <button onclick="EDITOR.setZoom(1.0); APP.closeMenus()" role="menuitem">Zoom 100% (Default)</button>
-            <button onclick="EDITOR.setZoom(1.25); APP.closeMenus()" role="menuitem">Zoom 125%</button>
-            <button onclick="EDITOR.setZoom(1.5); APP.closeMenus()" role="menuitem">Zoom 150%</button>
-            <button onclick="EDITOR.setZoom(2.0); APP.closeMenus()" role="menuitem">Zoom 200%</button>
           </div>
         </div>
 
@@ -152,44 +123,14 @@
 
         <div class="menu-item">
           <button class="menu-trigger" role="menuitem" aria-haspopup="true"
-            onclick="APP.toggleMenu('menu-format', this)">Format</button>
-          <div class="menu-dropdown" id="menu-format" role="menu">
-            <button onclick="EDITOR.format('bold'); APP.closeMenus()" role="menuitem"><b>B</b> Bold (Ctrl+B)</button>
-            <button onclick="EDITOR.format('italic'); APP.closeMenus()" role="menuitem"><i>I</i> Italic
-              (Ctrl+I)</button>
-            <button onclick="EDITOR.format('underline'); APP.closeMenus()" role="menuitem"><u>U</u> Underline
-              (Ctrl+U)</button>
-            <button onclick="EDITOR.format('strikeThrough'); APP.closeMenus()" role="menuitem"><s>S</s>
-              Strikethrough</button>
-            <div class="menu-sep"></div>
-            <button onclick="EDITOR.format('justifyLeft'); APP.closeMenus()" role="menuitem">Align Left</button>
-            <button onclick="EDITOR.format('justifyCenter'); APP.closeMenus()" role="menuitem">Center</button>
-            <button onclick="EDITOR.format('justifyRight'); APP.closeMenus()" role="menuitem">Align Right</button>
-            <button onclick="EDITOR.format('justifyFull'); APP.closeMenus()" role="menuitem">Justify</button>
-            <button onclick="EDITOR.increaseIndent(); APP.closeMenus()" role="menuitem">⇥ Increase Indent</button>
-            <button onclick="EDITOR.decreaseIndent(); APP.closeMenus()" role="menuitem">⇤ Decrease Indent</button>
-            <div class="menu-sep"></div>
-            <button onclick="APP.setColumns(1); APP.closeMenus()" role="menuitem">Single Column Layout</button>
-            <button onclick="APP.setColumns(2); APP.closeMenus()" role="menuitem">Double Column Layout</button>
-            <button onclick="APP.setOrientation('portrait'); APP.closeMenus()" role="menuitem">Portrait
-              Orientation</button>
-            <button onclick="APP.setOrientation('landscape'); APP.closeMenus()" role="menuitem">Landscape
-              Orientation</button>
-            <div class="menu-sep"></div>
-            <button onclick="EDITOR.removeFormatting(); APP.closeMenus()" role="menuitem">✕ Clear Formatting</button>
-          </div>
-        </div>
-
-        <div class="menu-item">
-          <button class="menu-trigger" role="menuitem" aria-haspopup="true"
             onclick="APP.toggleMenu('menu-tools', this)">Tools</button>
           <div class="menu-dropdown" id="menu-tools" role="menu">
+            <button class="casual-native-action" onclick="APP.closeMenus(); window.CASUAL_DOCS?.openFindReplace(true)" role="menuitem">🔍 Find &amp; Replace… (Ctrl+H)</button>
+            <button class="casual-native-action" onclick="APP.closeMenus(); window.CASUAL_DOCS?.openCommands()" role="menuitem">Editor commands</button>
             <button onclick="APP.showWordCountToast(); APP.closeMenus()" role="menuitem">🔢 Word &amp; Character
               Count</button>
             <button onclick="APP.runDocumentValidation(); APP.closeMenus()" role="menuitem">✔ Validate Structure &amp;
               References</button>
-            <button onclick="EDITOR.toggleFindBar(); APP.closeMenus()" role="menuitem">🔍 Find &amp; Replace
-              (Ctrl+F)</button>
             <div class="menu-sep"></div>
             <button onclick="APP.openHelpModal()" role="menuitem">⌨️ Keyboard Shortcuts</button>
           </div>
@@ -201,8 +142,11 @@
           <div class="menu-dropdown" id="menu-research" role="menu">
             <button onclick="APP.switchRightTabByName('templates'); APP.closeMenus()" role="menuitem">📋 Research
               Templates</button>
-            <button onclick="APP.switchRightTabByName('mapping'); APP.closeMenus()" role="menuitem">🔗 Source Mapping
-              &amp; Unassigned</button>
+            <button onclick="APP.switchRightTabByName('mapping'); APP.closeMenus()" role="menuitem">🔗 Structure manuscript &amp; review sources</button>
+            <button onclick="APP.openResearchDNA()" role="menuitem">Research DNA</button>
+            <button onclick="APP.openExperimentRecords()" role="menuitem">Experiment Records</button>
+            <button onclick="APP.openCitationManager()" role="menuitem">Citation manager</button>
+            <button onclick="APP.closeMenus(); EDITOR.insertEquation()" role="menuitem">Equation and chemistry</button>
             <button onclick="APP.runDocumentValidation(); APP.closeMenus()" role="menuitem">✔ Section Validation &amp;
               Missing Checks</button>
             <button onclick="APP.switchRightTabByName('refs'); APP.closeMenus()" role="menuitem">📚 References &amp;
@@ -225,10 +169,27 @@
             <button onclick="APP.openSettingsModal(); APP.closeMenus()" role="menuitem">ℹ Application Architecture &amp;
               Status</button>
             <div class="menu-sep"></div>
-            <button onclick="window.location.href='/'" role="menuitem">🏠 Back to Upload Homepage</button>
+            <button onclick="APP.returnToWorkflow()" role="menuitem">Back to source review</button>
           </div>
         </div>
       </nav>
+      <nav id="workspaceModeBar" aria-label="Workspace mode">
+        <button type="button" class="btn btn-ghost btn-xs" data-workspace-mode="editor" aria-pressed="true">Editor</button>
+        <button type="button" class="btn btn-ghost btn-xs" data-workspace-mode="compare" aria-pressed="false" aria-controls="sourceCompare">Source Compare</button>
+        <button type="button" class="btn btn-ghost btn-xs" data-workspace-mode="companion" aria-pressed="false" aria-controls="companionPanel">AI Companion</button>
+      </nav>
+      <section id="companionPanel" hidden aria-label="AI Companion">
+        <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" data-companion-provider="chatgpt" class="btn btn-secondary btn-xs">Open ChatGPT</a>
+        <a href="https://gemini.google.com/" target="_blank" rel="noopener noreferrer" data-companion-provider="gemini" class="btn btn-secondary btn-xs">Open Gemini</a>
+        <button type="button" class="btn btn-ghost btn-xs" onclick="AI_DOCK.copyDocExcerpt()">Copy excerpt manually</button>
+        <button type="button" id="exitCompanionSplit" class="btn btn-ghost btn-xs" hidden>Exit Split View</button>
+        <span id="companionSplitStatus" role="status"></span>
+        <details id="companionHelp">
+          <summary>Companion setup</summary>
+          <p>In Chrome, open Extensions, enable Developer mode and load the app’s <code>browser-extension</code> folder. Refresh this workspace. Chrome 155+ can use native Split View. Otherwise open a provider in a tab and pair the tabs from Chrome’s tab menu.</p>
+        </details>
+      </section>
+    <div id="networkState" class="network-state" hidden role="status">Offline. Local editing and saved drafts are available. Reconnect for source processing.</div>
     </header>
 
     <div class="ws-drawer-backdrop" id="wsDrawerBackdrop" onclick="APP.closeMobilePanels()" aria-hidden="true"></div>
@@ -240,20 +201,20 @@
       role="complementary">
       <div class="ws-left-tabs" role="tablist" aria-label="Left sidebar panels">
         <button class="ws-tab active" role="tab" aria-selected="true" data-panel="outline"
-          onclick="APP.switchLeftTab(this)" id="tab-outline">Outline</button>
+          onclick="APP.switchLeftTab(this)" id="tab-outline"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#outline"/></svg><span>Outline</span></button>
         <button class="ws-tab" role="tab" aria-selected="false" data-panel="sources" onclick="APP.switchLeftTab(this)"
-          id="tab-sources">Sources</button>
+          id="tab-sources"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#folder"/></svg><span>Sources</span></button>
         <button class="ws-tab" role="tab" aria-selected="false" data-panel="versions" onclick="APP.switchLeftTab(this)"
-          id="tab-versions">Versions</button>
+          id="tab-versions"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#history"/></svg><span>Versions</span></button>
         <button class="ws-tab" role="tab" aria-selected="false" data-panel="validation"
-          onclick="APP.switchLeftTab(this)" id="tab-validation">Checks</button>
+          onclick="APP.switchLeftTab(this)" id="tab-validation"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#check"/></svg><span>Checks</span></button>
       </div>
 
       <div class="ws-left-content">
         <div class="ws-panel active" id="panel-outline" role="tabpanel" aria-labelledby="tab-outline">
           <div class="panel-section">
-            <div class="panel-section-title">Document Headings</div>
-            <div id="docOutline" role="list" aria-label="Document headings"></div>
+            <div class="panel-section-title">Outline</div>
+            <div id="docOutline" aria-label="Document headings"></div>
           </div>
           <div class="panel-section hidden" id="structureTreeBlock">
             <div class="divider"></div>
@@ -282,13 +243,14 @@
               ✏️ Paste Raw Notes
             </button>
             <div id="uploadedFiles" style="margin-top:10px;" role="list" aria-label="Uploaded source files"></div>
+            <button type="button" class="btn btn-secondary btn-xs" id="retryWorkspaceFiles" hidden>Retry saved upload</button>
           </div>
 
           <div class="divider"></div>
 
           <div class="panel-section">
             <div class="panel-section-title">Edit Existing Document</div>
-            <input type="file" id="importDocInput" accept=".docx,.pdf,.md,.txt,.html,.htm,.rtf" class="hidden"
+            <input type="file" id="importDocInput" accept=".docx,.pdf,.md,.txt,.csv,.html,.htm,.rtf" class="hidden"
               aria-label="Import existing document">
             <button class="btn btn-secondary btn-sm btn-full" onclick="APP.triggerImportDocument()">
               📂 Import Document Directly
@@ -327,181 +289,49 @@
     <!-- ══════════════════════════════════════════════════════════
        MAIN DOCUMENT EDITOR
   ═══════════════════════════════════════════════════════════ -->
-    <div class="ws-editor" role="main">
-
-      <!-- Compact Formatting Toolbar -->
-      <div class="editor-toolbar" role="toolbar" aria-label="Document formatting toolbar">
-        <div class="toolbar-group" role="group" aria-label="History and print">
-          <button class="tb-btn" onclick="EDITOR.undo()" title="Undo (Ctrl+Z)" aria-label="Undo">↩</button>
-          <button class="tb-btn" onclick="EDITOR.redo()" title="Redo (Ctrl+Y)" aria-label="Redo">↪</button>
-          <button class="tb-btn" onclick="APP.printDocument()" title="Print (Ctrl+P)" aria-label="Print">🖨</button>
-          <select class="tb-select" id="zoomSelect" onchange="EDITOR.setZoom(parseFloat(this.value))" title="Zoom"
-            aria-label="Zoom level" style="min-width:64px;">
-            <option value="0.75">75%</option>
-            <option value="0.9">90%</option>
-            <option value="1" selected>100%</option>
-            <option value="1.15">115%</option>
-            <option value="1.25">125%</option>
-            <option value="1.5">150%</option>
-          </select>
-        </div>
-
-        <div class="toolbar-sep" aria-hidden="true"></div>
-
-        <div class="toolbar-group" role="group" aria-label="Styles and typography">
-          <select class="tb-select" id="headingSelect" onchange="EDITOR.setHeading(this.value)" title="Heading style"
-            aria-label="Heading style" style="min-width:96px;">
-            <option value="">Normal</option>
-            <option value="h1">Title</option>
-            <option value="h2">Heading 1</option>
-            <option value="h3">Heading 2</option>
-            <option value="h4">Heading 3</option>
-          </select>
-
-          <select class="tb-select" id="fontFamilySelect" onchange="EDITOR.setFontFamily(this.value)"
-            title="Font family" aria-label="Font family" style="min-width:110px;">
-            <option value="Georgia, 'Times New Roman', serif">Georgia</option>
-            <option value="'Times New Roman', Times, serif">Times New Roman</option>
-            <option value="'Inter', Arial, sans-serif">Inter</option>
-            <option value="Arial, Helvetica, sans-serif">Arial</option>
-            <option value="'Courier New', monospace">Courier New</option>
-          </select>
-
-          <select class="tb-select" id="fontSizeSelect" onchange="EDITOR.setFontSize(this.value)" title="Font size"
-            aria-label="Font size" style="min-width:56px;">
-            <option value="9pt">9</option>
-            <option value="10pt">10</option>
-            <option value="10.5pt">10.5</option>
-            <option value="11pt" selected>11</option>
-            <option value="12pt">12</option>
-            <option value="14pt">14</option>
-            <option value="16pt">16</option>
-            <option value="18pt">18</option>
-            <option value="24pt">24</option>
-          </select>
-        </div>
-
-        <div class="toolbar-sep" aria-hidden="true"></div>
-
-        <div class="toolbar-group" role="group" aria-label="Text styles">
-          <button class="tb-btn" onclick="EDITOR.format('bold')" title="Bold (Ctrl+B)" id="tb-bold"
-            aria-label="Bold"><b>B</b></button>
-          <button class="tb-btn" onclick="EDITOR.format('italic')" title="Italic (Ctrl+I)" id="tb-italic"
-            aria-label="Italic"><i>I</i></button>
-          <button class="tb-btn" onclick="EDITOR.format('underline')" title="Underline (Ctrl+U)" id="tb-underline"
-            aria-label="Underline"><u>U</u></button>
-          <button class="tb-btn" onclick="EDITOR.format('strikeThrough')" title="Strikethrough" id="tb-strike"
-            aria-label="Strikethrough"><s>S</s></button>
-          <label class="tb-color-wrap" title="Text color" aria-label="Text color">
-            <span style="font-weight:700;border-bottom:2px solid var(--col-text);font-size:12px;">A</span>
-            <input type="color" id="textColorPicker" value="#0F172A" onchange="EDITOR.setTextColor(this.value)"
-              aria-label="Choose text color">
-          </label>
-          <label class="tb-color-wrap" title="Highlight color" aria-label="Highlight color">
-            <span style="font-size:12px;">🖍</span>
-            <input type="color" id="highlightColorPicker" value="#FEF08A"
-              onchange="EDITOR.setHighlightColor(this.value)" aria-label="Choose highlight color">
-          </label>
-        </div>
-
-        <div class="toolbar-sep" aria-hidden="true"></div>
-
-        <div class="toolbar-group" role="group" aria-label="Alignment and lists">
-          <button class="tb-btn" onclick="EDITOR.format('justifyLeft')" title="Align Left" id="tb-left"
-            aria-label="Align left">⫷</button>
-          <button class="tb-btn" onclick="EDITOR.format('justifyCenter')" title="Align Center" id="tb-center"
-            aria-label="Center">≣</button>
-          <button class="tb-btn" onclick="EDITOR.format('justifyRight')" title="Align Right" id="tb-right"
-            aria-label="Align right">⫸</button>
-          <button class="tb-btn" onclick="EDITOR.format('justifyFull')" title="Justify" id="tb-justify"
-            aria-label="Justify">▤</button>
-          <select class="tb-select" id="lineSpacingSelect" onchange="EDITOR.setLineSpacing(this.value)"
-            title="Line spacing" aria-label="Line spacing" style="min-width:60px;">
-            <option value="1.0">1.0×</option>
-            <option value="1.15">1.15×</option>
-            <option value="1.4">1.4×</option>
-            <option value="1.5" selected>1.5×</option>
-            <option value="1.6">1.6×</option>
-            <option value="1.8">1.8×</option>
-            <option value="2.0">2.0×</option>
-          </select>
-          <button class="tb-btn" onclick="EDITOR.format('insertUnorderedList')" title="Bulleted List"
-            aria-label="Bulleted list">•≡</button>
-          <button class="tb-btn" onclick="EDITOR.format('insertOrderedList')" title="Numbered List"
-            aria-label="Numbered list">1≡</button>
-          <button class="tb-btn" onclick="EDITOR.decreaseIndent()" title="Decrease Indent"
-            aria-label="Decrease indent">⇤</button>
-          <button class="tb-btn" onclick="EDITOR.increaseIndent()" title="Increase Indent"
-            aria-label="Increase indent">⇥</button>
-        </div>
-
-        <div class="toolbar-sep" aria-hidden="true"></div>
-
-        <div class="toolbar-group" role="group" aria-label="Insert and utilities">
-          <button class="tb-btn" onclick="EDITOR.insertImage()" title="Insert Image"
-            aria-label="Insert image">🖼</button>
-          <button class="tb-btn" onclick="EDITOR.insertTable()" title="Insert Table"
-            aria-label="Insert table">⊞</button>
-        </div>
-
-        <div class="toolbar-overflow-wrap">
-          <button class="tb-btn" id="toolbarMoreBtn" onclick="APP.toggleToolbarOverflow(this)"
-            title="More formatting &amp; tools" aria-haspopup="true" aria-expanded="false">⋯</button>
-          <div class="toolbar-overflow-menu" id="toolbarOverflowMenu" role="menu">
-            <button onclick="EDITOR.toggleFindBar(); APP.closeToolbarOverflow()" role="menuitem">🔍 Find &amp; Replace
-              (Ctrl+F)</button>
-            <button onclick="EDITOR.insertHyperlink(); APP.closeToolbarOverflow()" role="menuitem">🔗 Insert
-              Hyperlink…</button>
-            <button onclick="EDITOR.insertPageBreak(); APP.closeToolbarOverflow()" role="menuitem">⤓ Insert Page
-              Break</button>
-            <button onclick="APP.togglePrintPreview(); APP.closeToolbarOverflow()" role="menuitem">📄 Print
-              Preview</button>
-            <button onclick="EDITOR.removeFormatting(); APP.closeToolbarOverflow()" role="menuitem">✕ Clear
-              Formatting</button>
-          </div>
-        </div>
+    <div id="workspaceDocument" class="workspace-document">
+      <div id="compareMobileTabs" role="group" aria-label="Source Compare pane" hidden>
+        <button type="button" class="btn btn-ghost btn-xs" data-compare-pane="editor" aria-pressed="true">Editor</button>
+        <button type="button" class="btn btn-ghost btn-xs" data-compare-pane="source" aria-pressed="false">Source</button>
       </div>
-
-      <!-- Find & Replace Bar -->
-      <div class="find-bar hidden" id="findBar" role="search" aria-label="Find and replace">
-        <input type="text" id="findInput" placeholder="Find…" class="input" style="max-width:180px;"
-          aria-label="Search text">
-        <input type="text" id="replaceInput" placeholder="Replace…" class="input" style="max-width:180px;"
-          aria-label="Replace text">
-        <button class="btn btn-ghost btn-sm" onclick="EDITOR.findNext()" aria-label="Find next">↓ Next</button>
-        <button class="btn btn-ghost btn-sm" onclick="EDITOR.findPrev()" aria-label="Find previous">↑ Prev</button>
-        <button class="btn btn-ghost btn-sm" onclick="EDITOR.replaceOne()" aria-label="Replace one">Replace</button>
-        <button class="btn btn-ghost btn-sm" onclick="EDITOR.replaceAll()" aria-label="Replace all">Replace All</button>
-        <span class="find-count" id="findCount" aria-live="polite"></span>
-        <button class="btn btn-ghost btn-sm" onclick="EDITOR.closeFindBar()" aria-label="Close search">✕</button>
-      </div>
-
-      <!-- Editable Paper Canvas -->
-      <div class="editor-canvas" id="editorCanvas" role="document" aria-label="Document canvas">
-        <div class="editor-ruler hidden" id="editorRuler" aria-hidden="true">
-          <span>0</span><span>1"</span><span>2"</span><span>3"</span><span>4"</span><span>5"</span><span>6"</span><span>7"</span><span>8"</span>
+      <section id="sourceCompare" aria-label="Read-only original documents" hidden>
+        <div class="source-compare-controls">
+          <select class="input" id="compareFile" aria-label="Original document"></select>
+          <button type="button" class="btn btn-ghost btn-xs" id="compareAttach" disabled>Add originals</button>
+          <input type="file" id="compareAttachFiles" accept=".pdf,.docx,.txt,.md,.markdown,.csv,.html,.htm,.png,.jpg,.jpeg,.gif,.webp,.bmp,.avif" multiple hidden disabled>
+          <button type="button" class="btn btn-ghost btn-xs" id="compareDownload" disabled>Download original</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="compareFocus" aria-pressed="false">Focus mode</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="compareFullscreen" aria-pressed="false">Full screen</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="compareClose">Close comparison</button>
+          <input type="range" id="compareWidth" min="26" max="66" value="43" aria-label="Source panel width">
         </div>
-        <div class="page-zoom-wrap" id="pageZoomWrap">
-          <div class="page" id="page1" role="region" aria-label="Document page">
-            <div class="page-header" id="pageHeaderBar">
-              <span id="headerLeft" contenteditable="true" spellcheck="false"
-                aria-label="Document running header">Untitled Document</span>
-              <span id="headerRight" aria-hidden="true">A4 Portrait · 1-col</span>
-            </div>
-
-            <div class="editor-content" id="editorContent" contenteditable="true" spellcheck="true"
-              aria-label="Document editor" aria-multiline="true" role="textbox"
-              data-placeholder="Start typing your document, open a saved draft, or structure notes from the homepage…">
-            </div>
-
-            <div class="page-footer" id="pageFooterBar">
-              <span id="footerLeft" contenteditable="true" spellcheck="false" aria-label="Document footer"></span>
-              <span class="page-number" id="footerCenter">Page 1</span>
-              <span id="footerRight" style="font-size:10px;color:var(--col-text-light);"></span>
-            </div>
-          </div>
+        <div class="source-compare-controls">
+          <button type="button" class="btn btn-ghost btn-xs" id="comparePrevious" aria-label="Previous source page">Previous</button>
+          <span id="comparePage" aria-live="polite"></span>
+          <button type="button" class="btn btn-ghost btn-xs" id="compareNext" aria-label="Next source page">Next</button>
+          <select class="input" id="compareZoom" aria-label="Source zoom">
+            <option value="fit">Fit width</option><option value=".5">50%</option><option value=".75">75%</option>
+            <option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option>
+          </select>
         </div>
+        <p class="source-compare-status" id="compareStatus" role="status">Add an original document to compare.</p>
+        <div id="compareViewport" tabindex="0" role="region" aria-label="Original document preview"></div>
+      </section>
+    <div class="ws-editor casual-editor-loading" role="main">
+
+      <div id="casualDocsHost" inert aria-label="Document editor"></div>
+      <div id="editorLoading" class="working" data-stage="startup" role="status">
+        <div class="brand-loader" aria-hidden="true"><i></i><i></i><i></i></div>
+        <span class="editor-loading-label">Opening STRUCTURA…</span>
       </div>
+      <section id="editorRecovery" class="editor-recovery" hidden aria-labelledby="editorRecoveryTitle">
+        <h2 id="editorRecoveryTitle">Document needs recovery</h2>
+        <p id="editorRecoveryMessage" role="alert"></p>
+        <button type="button" class="btn btn-primary" onclick="APP.retryEditor()">Retry</button>
+        <button type="button" class="btn btn-secondary" id="recoverDraftCopy" onclick="CASUAL_DOCS.recoverCopy()" hidden>Recover saved text as a copy</button>
+        <button type="button" class="btn btn-secondary" onclick="APP.downloadRecoverySource()">Download source or recovery copy</button>
+        <button type="button" class="btn btn-secondary" onclick="APP.openRecentModal()">Open another document</button>
+      </section>
 
       <!-- Source Traceability Bar -->
       <div class="trace-bar hidden" id="traceBar" role="status" aria-live="polite">
@@ -515,7 +345,7 @@
       <!-- Clean Bottom Status Bar -->
       <div class="ws-status-bar" id="wsStatusBar" role="status" aria-label="Document status bar">
         <div class="status-bar-group">
-          <span id="statusPageInfo">1 page · A4 Portrait · 1-col</span>
+          <span id="statusPageInfo"></span>
           <span class="status-sep">·</span>
           <span><strong id="wordCount">0</strong> words</span>
           <span class="status-sep">·</span>
@@ -523,25 +353,26 @@
         </div>
         <div class="status-bar-group">
           <span class="status-mode-pill" id="statusModeBadge">Blank Editor</span>
-          <button class="btn btn-ghost btn-xs" onclick="APP.togglePrintPreview()" title="Toggle print preview">Print
-            View</button>
           <select class="tb-select" id="statusZoomSelect" onchange="EDITOR.setZoom(parseFloat(this.value))"
             aria-label="Status bar zoom" style="min-width:60px;height:22px;font-size:11px;">
+            <option value="fit" class="casual-native-action">Fit width</option>
+            <option value="0.5">50%</option>
             <option value="0.75">75%</option>
             <option value="0.9">90%</option>
             <option value="1" selected>100%</option>
             <option value="1.15">115%</option>
             <option value="1.25">125%</option>
             <option value="1.5">150%</option>
+            <option value="2">200%</option>
           </select>
         </div>
       </div>
 
       <!-- Selection Assistant Popover -->
-      <div class="ai-popover hidden" id="aiPopover" role="menu" aria-label="RLE selection assistant">
+      <div class="ai-popover hidden" id="aiPopover" role="menu" aria-label="Selection tools">
         <div
           style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--col-text-light);padding:4px 10px;">
-          RLE Selection Tools</div>
+          Selection tools</div>
         <button class="ai-popover-btn" onclick="APP.aiAction('ask_selection')" role="menuitem">🔍 Ask AI Dock</button>
         <button class="ai-popover-btn" onclick="APP.aiAction('explain')" role="menuitem">💡 Explain Selection</button>
         <button class="ai-popover-btn" onclick="APP.aiAction('compress')" role="menuitem">📝 Extractive Summary</button>
@@ -552,6 +383,7 @@
       </div>
 
     </div><!-- /.ws-editor -->
+    </div><!-- /.workspace-document -->
 
     <!-- ══════════════════════════════════════════════════════════
        RIGHT SIDEBAR (Collapsed by default: Mapping · Templates · Refs · Page · Optional AI Dock)
@@ -561,15 +393,15 @@
       <div class="ws-resize-handle" id="rightResizeHandle" title="Drag to resize right panel" aria-hidden="true"></div>
       <div class="ws-right-tabs" role="tablist" aria-label="Right sidebar panels">
         <button class="ws-right-tab active" role="tab" aria-selected="true" data-rpanel="mapping"
-          onclick="APP.switchRightTab(this)" id="rtab-mapping">Mapping</button>
+          onclick="APP.switchRightTab(this)" id="rtab-mapping"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#link"/></svg><span>Mapping</span></button>
         <button class="ws-right-tab" role="tab" aria-selected="false" data-rpanel="templates"
-          onclick="APP.switchRightTab(this)" id="rtab-templates">Templates</button>
+          onclick="APP.switchRightTab(this)" id="rtab-templates"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#grid"/></svg><span>Templates</span></button>
         <button class="ws-right-tab" role="tab" aria-selected="false" data-rpanel="refs"
-          onclick="APP.switchRightTab(this)" id="rtab-refs">Refs</button>
+          onclick="APP.switchRightTab(this)" id="rtab-refs"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#quote"/></svg><span>References</span></button>
         <button class="ws-right-tab" role="tab" aria-selected="false" data-rpanel="format"
-          onclick="APP.switchRightTab(this)" id="rtab-format">Page</button>
+          onclick="APP.switchRightTab(this)" id="rtab-format"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#settings"/></svg><span>Page</span></button>
         <button class="ws-right-tab" role="tab" aria-selected="false" data-rpanel="ai"
-          onclick="APP.switchRightTab(this)" id="rtab-ai">AI Dock</button>
+          onclick="APP.switchRightTab(this)" id="rtab-ai"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#chat"/></svg><span>Ask / Plan</span></button>
       </div>
 
       <div class="ws-right-content">
@@ -578,25 +410,11 @@
         <div class="ws-right-panel active" id="rpanel-mapping" role="tabpanel" aria-labelledby="rtab-mapping">
           <div class="right-panel-body">
             <div class="panel-section">
-              <div class="panel-section-title">Structuring Engine</div>
-              <div class="mode-radio-stack" role="radiogroup" aria-label="Structuring engine mode">
-                <label class="mode-radio-item">
-                  <input type="radio" name="structureMode" value="native" checked
-                    onchange="APP.setStructuringMode('native')">
-                  <span><strong>RLE Engine</strong> <small style="color:var(--col-text-muted);">(Default · Local Semantic)</small></span>
-                </label>
-                <label class="mode-radio-item">
-                  <input type="radio" name="structureMode" value="manual" onchange="APP.setStructuringMode('manual')">
-                  <span><strong>Manual Assign</strong> <small style="color:var(--col-text-muted);">(Drag &amp;
-                      Drop)</small></span>
-                </label>
-              </div>
-              <div style="display:flex;gap:6px;margin-top:8px;">
-                <button class="btn btn-primary btn-xs" id="structureResearchBtn"
-                  onclick="APP.structureResearchContent()" style="flex:1;">Run Structuring</button>
-                <button class="btn btn-secondary btn-xs" id="reassembleBtn" onclick="APP.reassembleFromMapping()"
-                  disabled>Reassemble</button>
-              </div>
+              <div class="panel-section-title">Structure manuscript</div>
+              <button class="btn btn-primary btn-xs" id="structureResearchBtn" onclick="APP.structureResearchContent()">Engine Structuring</button>
+              <button class="btn btn-secondary btn-xs" id="manualStructureBtn" onclick="APP.manualStructure()">Manual Structuring</button>
+              <button class="btn btn-secondary btn-xs" id="appendSourcesBtn" onclick="APP.addSourcesToManuscript()" hidden>Add uploaded research</button>
+              <p class="text-muted" id="structureStatus" role="status">Preview section assignments or move selected paragraphs.</p>
             </div>
 
             <div class="panel-section hidden" id="missingSectionsWrap">
@@ -634,15 +452,17 @@
               <div class="panel-section-title">Academic Template</div>
               <select id="templateSelect" class="input" style="font-size:13px;padding:8px 10px;"
                 aria-label="Select research template"></select>
-              <div id="templateMetaBox" class="template-preview-card"></div>
+              <div id="templateMetaBox" class="editor-template-preview"></div>
               <div style="display:flex;gap:8px;margin-top:10px;">
-                <button class="btn btn-primary btn-sm" style="flex:1;" onclick="APP.applySelectedTemplateLayout()">Apply
-                  Style</button>
+                <button class="btn btn-primary btn-sm" style="flex:1;" onclick="APP.applySelectedTemplateLayout()">Apply template</button>
                 <button class="btn btn-secondary btn-sm" style="flex:1;"
                   onclick="APP.insertSelectedTemplateSkeleton()">Insert Headings</button>
               </div>
+              <button class="btn btn-secondary btn-sm" type="button" onclick="document.getElementById('wordTemplateInput').click()">Import Word template</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="removeWordTemplate" onclick="APP.removeWordTemplate()" hidden>Remove custom template</button>
+              <input id="wordTemplateInput" type="file" accept=".docx,.dotx" hidden onchange="APP.importWordTemplate(this.files[0]); this.value = ''">
               <p style="font-size:11px;color:var(--col-text-light);margin-top:8px;line-height:1.45;">
-                Applying a template updates layout without destroying existing text.
+                Templates change layout and styles. Section assignments stay in place.
               </p>
             </div>
           </div>
@@ -673,7 +493,7 @@
             </div>
 
             <div class="panel-section">
-              <div class="panel-section-title">Optional Citation Preview</div>
+              <div class="panel-section-title">Citation Style Converter (Deterministic)</div>
               <div class="ai-actions-grid">
                 <button class="ai-action-btn" onclick="APP.convertCitations('apa-ieee')">APA → IEEE</button>
                 <button class="ai-action-btn" onclick="APP.convertCitations('ieee-apa')">IEEE → APA</button>
@@ -730,22 +550,7 @@
                 onchange="APP.updateFormattingSettings()">
             </div>
 
-            <div class="panel-section">
-              <div class="panel-section-title">Headers, Footers &amp; Numbers</div>
-              <label class="fmt-label" for="headerTextInput">Header Text</label>
-              <input type="text" id="headerTextInput" class="input" placeholder="Running head…"
-                onchange="APP.updateFormattingSettings()">
-              <label class="fmt-label" for="footerTextInput" style="margin-top:8px;">Footer Text</label>
-              <input type="text" id="footerTextInput" class="input" placeholder="Optional footer…"
-                onchange="APP.updateFormattingSettings()">
-              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-top:8px;cursor:pointer;">
-                <input type="checkbox" id="showHeaderChk" checked onchange="APP.updateFormattingSettings()"> Show Header
-              </label>
-              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-top:6px;cursor:pointer;">
-                <input type="checkbox" id="showPageNumsChk" checked onchange="APP.updateFormattingSettings()"> Show Page
-                Numbers
-              </label>
-            </div>
+            <p class="casual-native-action text-sm text-muted">Double-click a page header or footer to edit it.</p>
           </div>
         </div>
 
@@ -754,9 +559,9 @@
           <div class="ai-dock-shell">
             <div class="ai-dock-top">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <span style="font-size:13px;font-weight:700;color:var(--col-text);">AI Dock</span>
+                <h2 class="ai-dock-title">Research assistant</h2>
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <span id="aiDockStateBadge" class="ai-dock-badge state-connected">RLE Ready</span>
+                  <span id="aiDockStateBadge" class="ai-dock-badge state-connected">Ready</span>
                   <button type="button" class="btn btn-ghost btn-xs btn-icon" onclick="APP.toggleAiDock(false)"
                     aria-label="Close AI Dock" title="Close AI Dock">✕</button>
                 </div>
@@ -768,15 +573,13 @@
                   data-dock-mode="ask" onclick="AI_DOCK.setMode('ask')" id="dockModeAskBtn">Ask</button>
                 <button type="button" class="ai-dock-mode-btn" role="tab" aria-selected="false"
                   data-dock-mode="plan" onclick="AI_DOCK.setMode('plan')" id="dockModePlanBtn">Plan</button>
-                <button type="button" class="ai-dock-mode-btn" role="tab" aria-selected="false"
-                  data-dock-mode="agent" onclick="AI_DOCK.setMode('agent')" id="dockModeAgentBtn">Agent</button>
               </div>
             </div>
 
             <!-- ── ASK MODE ── -->
             <div class="ai-dock-pane active" id="aiAskPane" role="tabpanel" aria-labelledby="dockModeAskBtn">
               <div class="ai-dock-context-row">
-                <label class="ai-dock-ctx-label" for="aiDockContextScope">Context:</label>
+                <label class="ai-dock-ctx-label" for="aiDockContextScope">Use</label>
                 <select id="aiDockContextScope" class="input ai-dock-ctx-select"
                   onchange="AI_DOCK.onScopeChange(this.value)">
                   <option value="current_document">Current Document</option>
@@ -786,11 +589,11 @@
                   <option value="source_documents">Uploaded Source</option>
                 </select>
                 <button type="button" class="btn btn-ghost btn-xs" onclick="AI_DOCK.newConversation()"
-                  title="Clear Ask conversation">New Chat</button>
+                  title="Start a new conversation">New chat</button>
               </div>
 
               <div id="aiDockContextNotice" class="ai-dock-context-notice">
-                <span>Grounded in Current Document via RLE</span>
+                <span>Using the open document</span>
               </div>
 
               <div class="ai-dock-suggestions" role="group" aria-label="Suggested document questions">
@@ -807,21 +610,21 @@
               <div id="aiDockMessages" class="ai-dock-messages" role="log" aria-live="polite"
                 aria-label="Ask Mode conversation">
                 <div class="ai-dock-msg ai-dock-msg-system">
-                  <strong>Ask Mode (Document Q&amp;A):</strong> Answers are grounded strictly in your open document and uploaded sources using local RLE retrieval—never external AI APIs.
+                  <strong>What would you like to find?</strong><p>Ask about this draft or the sources you uploaded.</p>
                 </div>
               </div>
 
               <div class="ai-dock-composer">
                 <textarea id="aiDockPromptInput" class="input" rows="2"
-                  placeholder="Ask a question about this document… (Enter to send)"
+                  placeholder="Ask about this document…" aria-label="Ask about this document"
                   style="font-size:12px;resize:vertical;"></textarea>
                 <div style="display:flex;gap:6px;margin-top:6px;justify-content:space-between;align-items:center;">
-                  <span style="font-size:10.5px;color:var(--col-text-light);">Ctrl+Z undoes any insert</span>
+                  <span class="text-sm text-muted">Enter to send</span>
                   <div style="display:flex;gap:6px;">
                     <button type="button" id="aiDockStopBtn" class="btn btn-secondary btn-xs hidden"
                       onclick="AI_DOCK.stopGeneration()">Stop</button>
                     <button type="button" id="aiDockSendBtn" class="btn btn-primary btn-xs"
-                      onclick="AI_DOCK.sendPrompt()">Ask →</button>
+                      onclick="AI_DOCK.sendPrompt()">Send <svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#arrow"/></svg></button>
                   </div>
                 </div>
               </div>
@@ -831,8 +634,8 @@
             <div class="ai-dock-pane hidden" id="aiPlanPane" role="tabpanel" aria-labelledby="dockModePlanBtn">
               <div class="ai-dock-plan-header">
                 <div>
-                  <div style="font-size:12px;font-weight:700;color:var(--col-text);">Document Improvement Plan</div>
-                  <div id="aiPlanStats" style="font-size:11px;color:var(--col-text-muted);">Audits missing sections, hierarchy, citations &amp; placeholders</div>
+                  <div style="font-size:12px;font-weight:700;color:var(--col-text);">Review checklist</div>
+                  <div id="aiPlanStats" style="font-size:11px;color:var(--col-text-muted);">Sections, citations, and formatting</div>
                 </div>
                 <button type="button" class="btn btn-primary btn-xs" id="aiPlanGenerateBtn"
                   onclick="AI_DOCK.generatePlan()">Generate Plan</button>
@@ -840,48 +643,13 @@
               <div id="aiPlanList" class="ai-dock-plan-list" role="region" aria-live="polite"
                 aria-label="Categorized document improvement checklist">
                 <div class="ai-dock-msg ai-dock-msg-system">
-                  Click <strong>Generate Plan</strong> to inspect missing template sections, citation/reference gaps, heading hierarchy, and formatting checks across your document.
+                  Generate a checklist to see what needs attention.
                 </div>
-              </div>
-            </div>
-
-            <!-- ── AGENT MODE (COMING SOON) ── -->
-            <div class="ai-dock-pane hidden" id="aiAgentPane" role="tabpanel" aria-labelledby="dockModeAgentBtn">
-              <div class="ai-dock-agent-card">
-                <span class="ai-dock-coming-pill">Coming Soon</span>
-                <h3 style="margin:8px 0 6px;font-size:14px;font-weight:700;color:var(--col-text);">Document Agent</h3>
-                <p style="font-size:12px;line-height:1.55;color:var(--col-text-2);margin:0 0 10px;">
-                  Autonomous multi-step document editing workflows are under active design. Every proposed document edit will require explicit side-by-side user approval before execution.
-                </p>
-                <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--col-text-light);margin-bottom:6px;">
-                  Planned Capabilities
-                </div>
-                <ul class="ai-dock-agent-list">
-                  <li>Section-by-section academic structural alignment</li>
-                  <li>Missing reference, figure, and caption audit</li>
-                  <li>Supervised multi-section revision with diff review</li>
-                  <li>Journal formatting and citation compliance verification</li>
-                </ul>
               </div>
             </div>
 
             <!-- ── EXTERNAL AI WORKSPACE FOOTER ── -->
-            <div class="ai-dock-external-footer" role="region" aria-label="External AI Workspace links">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
-                <span style="font-size:11px;font-weight:700;color:var(--col-text);">External AI Workspace</span>
-                <button type="button" class="btn btn-ghost btn-xs" style="font-size:10.5px;padding:2px 6px;"
-                  onclick="AI_DOCK.copyDocExcerpt()" title="Copy current document excerpt to clipboard for Split View">Copy Excerpt</button>
-              </div>
-              <div class="ai-dock-ext-buttons">
-                <a href="https://chatgpt.com" target="_blank" rel="noopener noreferrer"
-                  class="btn btn-secondary btn-xs ai-dock-ext-link">Open ChatGPT ↗</a>
-                <a href="https://gemini.google.com" target="_blank" rel="noopener noreferrer"
-                  class="btn btn-secondary btn-xs ai-dock-ext-link">Open Gemini ↗</a>
-              </div>
-              <p class="ai-dock-ext-note">
-                Opens the official AI web workspace in a new browser tab. Use browser Split View side-by-side to copy and paste content manually. No API credits or server credentials are stored.
-              </p>
-            </div>
+            <button type="button" class="btn btn-ghost btn-xs" onclick="WorkspaceModes.setMode('companion')">AI Companion and Split View</button>
           </div>
         </div>
 
@@ -891,20 +659,7 @@
 
   <!-- Loading Overlay (Original Book Page-Turn + AI Core Rings) & Toast -->
   <div id="loadingOverlay" role="dialog" aria-modal="true" aria-label="Processing" aria-live="polite">
-    <div style="display:flex;align-items:center;gap:24px;">
-      <div class="loading-book" aria-hidden="true">
-        <div class="book-page"></div>
-        <div class="book-page"></div>
-        <div class="book-page"></div>
-        <div class="book-spine"></div>
-      </div>
-      <div class="ai-core" aria-hidden="true">
-        <div class="ai-core-ring"></div>
-        <div class="ai-core-ring"></div>
-        <div class="ai-core-ring"></div>
-        <div class="ai-core-dot"></div>
-      </div>
-    </div>
+    <div class="brand-loader" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="loading-messages">
       <div class="loading-title" id="loadingTitle">Processing…</div>
       <div class="loading-subtitle" id="loadingMsg">Working on your document…</div>
@@ -912,6 +667,7 @@
     <div class="loading-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
       <div class="loading-progress-fill" id="loadingProgress"></div>
     </div>
+    <button type="button" class="btn btn-secondary btn-xs" data-cancel-research hidden onclick="RESEARCH_WORKFLOW.cancel()">Cancel processing</button>
   </div>
   <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
@@ -920,49 +676,36 @@
 ═══════════════════════════════════════════════════════════ -->
 
   <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
-    <div class="modal" style="max-width:540px;width:94%;">
+    <div class="modal">
       <div class="modal-header">
-        <h2 class="modal-title" id="exportModalTitle">Export Document</h2>
-        <button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('exportModal')"
-          aria-label="Close">✕</button>
+        <h2 class="modal-title" id="exportModalTitle">Export document</h2>
+        <button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('exportModal')" aria-label="Close"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#close"/></svg></button>
       </div>
       <div class="modal-body">
-        <div class="export-grid" role="group" aria-label="Export format choices">
-          <button class="export-btn" onclick="EXPORT.toDOCX()" aria-label="Export as DOCX"><span
-              class="export-btn-icon">📝</span><span class="export-btn-label">DOCX</span><span
-              class="export-btn-desc">Word OOXML</span></button>
-          <button class="export-btn" onclick="EXPORT.toPDF()" aria-label="Export as PDF"><span
-              class="export-btn-icon">📑</span><span class="export-btn-label">PDF</span><span
-              class="export-btn-desc">Paginated</span></button>
-          <button class="export-btn" onclick="EXPORT.toRTF()" aria-label="Export as RTF"><span
-              class="export-btn-icon">📃</span><span class="export-btn-label">RTF</span><span
-              class="export-btn-desc">Rich Text</span></button>
-          <button class="export-btn" onclick="EXPORT.toMarkdown()" aria-label="Export as Markdown"><span
-              class="export-btn-icon">📄</span><span class="export-btn-label">Markdown</span><span
-              class="export-btn-desc">.md source</span></button>
-          <button class="export-btn" onclick="EXPORT.toLaTeX()" aria-label="Export as LaTeX"><span
-              class="export-btn-icon">🔣</span><span class="export-btn-label">LaTeX</span><span
-              class="export-btn-desc">.tex source</span></button>
-          <button class="export-btn" onclick="EXPORT.toHTML()" aria-label="Export as HTML"><span
-              class="export-btn-icon">🌐</span><span class="export-btn-label">HTML</span><span
-              class="export-btn-desc">Clean web</span></button>
-          <button class="export-btn" onclick="EXPORT.toTXT()" aria-label="Export as TXT"><span
-              class="export-btn-icon">📋</span><span class="export-btn-label">TXT</span><span
-              class="export-btn-desc">Plain text</span></button>
+        <div class="export-grid" role="group" aria-label="File format">
+          <button type="button" class="export-btn" data-export="docx" aria-pressed="true"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#file"/></svg><span class="export-btn-label">Word</span></button>
+          <button type="button" class="export-btn" data-export="pdf" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#grid"/></svg><span class="export-btn-label">PDF</span></button>
+          <button type="button" class="export-btn" data-export="markdown" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#quote"/></svg><span class="export-btn-label">Markdown</span></button>
+          <button type="button" class="export-btn" data-export="rtf" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#edit"/></svg><span class="export-btn-label">Rich text</span></button>
+          <button type="button" class="export-btn" data-export="latex" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#math"/></svg><span class="export-btn-label">LaTeX</span></button>
+          <button type="button" class="export-btn" data-export="html" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#code"/></svg><span class="export-btn-label">HTML</span></button>
+          <button type="button" class="export-btn" data-export="txt" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#text"/></svg><span class="export-btn-label">Plain text</span></button>
         </div>
-        <div class="divider"></div>
-        <div class="panel-section-title" style="margin-bottom:8px;">Export Options</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-          <label class="export-chk"><input type="checkbox" id="exportTOC" checked> Table of Contents</label>
-          <label class="export-chk"><input type="checkbox" id="exportRefs" checked> References Section</label>
-          <label class="export-chk"><input type="checkbox" id="exportPgNums" checked> Page Numbers</label>
-          <label class="export-chk"><input type="checkbox" id="exportHdrFtr" checked> Headers &amp; Footers</label>
-        </div>
-        <div
-          style="margin-top:12px;padding:10px;background:var(--col-bg-2);border-radius:var(--radius-xs);font-size:11.5px;color:var(--col-text-muted);line-height:1.5;">
-          <strong>Limitations:</strong> LaTeX exports embedded images as commented placeholders; DOCX equations render
-          as monospace runs; true page breaking occurs during DOCX, PDF, and Print export.
-        </div>
+        <details class="export-customize" open>
+          <summary>Download options</summary>
+          <label class="casual-native-action"><input type="checkbox" id="exportCustomizeLayout" onchange="EXPORT.refreshDialog()"> Use custom options for Word and PDF</label>
+          <fieldset id="exportOptions" class="export-custom-options">
+            <legend class="visually-hidden">Content to include</legend>
+            <label class="export-chk"><input type="checkbox" id="exportTOC" checked> Table of contents</label>
+            <label class="export-chk"><input type="checkbox" id="exportRefs" checked> References</label>
+            <label class="export-chk"><input type="checkbox" id="exportPgNums" checked> Page numbers</label>
+            <label class="export-chk"><input type="checkbox" id="exportHdrFtr" checked> Headers and footers</label>
+          </fieldset>
+        </details>
+      </div>
+      <div class="modal-footer">
+        <span id="exportState" class="export-status" role="status"></span>
+        <button type="button" class="btn btn-primary" id="exportSubmit" onclick="EXPORT.runDialog()"><svg class="ui-icon" aria-hidden="true"><use href="static/images/ui.svg#download"/></svg> <span>Download Word</span></button>
       </div>
     </div>
   </div>
@@ -970,29 +713,28 @@
   <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal" style="max-width:460px;width:94%;">
       <div class="modal-header">
-        <h2 class="modal-title" id="settingsModalTitle">Research Language Engine (RLE) &amp; Models</h2>
+        <h2 class="modal-title" id="settingsModalTitle">Processing settings</h2>
         <button class="btn btn-ghost btn-sm btn-icon" onclick="APP.closeModal('settingsModal')"
           aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="font-size:13px;line-height:1.6;">
         <div
           style="padding:12px;background:var(--col-gold-soft);border:1px solid var(--col-gold-border);border-radius:var(--radius-sm);margin-bottom:12px;">
-          <strong>Native RLE Core:</strong> Document extraction, structuring, validation, Ask retrieval, and Plan generation run locally with zero external API keys.
+          <strong>Intelligent Structuring Core:</strong> Document extraction, structuring, validation, Ask retrieval, and Plan generation run locally with zero external API keys.
         </div>
         <div style="padding:12px;border:1px solid var(--col-border);border-radius:var(--radius-sm);">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <strong>Local Model &amp; Memory Status</strong>
+            <strong>Local Processing Status</strong>
             <div class="ws-status" role="status" aria-live="polite">
               <div class="ws-status-dot loading" id="wsStatusDot"></div>
               <span id="wsStatusText">Checking…</span>
             </div>
           </div>
           <div id="rleModelDetails" style="font-size:12px;color:var(--col-text-2);margin-bottom:10px;">
-            MiniLM INT8 ONNX &amp; Qwen2.5-0.5B Q4_K_M managed sequentially for low-RAM safety.
+            Intelligent Structuring processes files without model downloads.
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-secondary btn-xs" onclick="APP.checkHealth()">Refresh Status</button>
-            <button class="btn btn-ghost btn-xs" onclick="AI_DOCK.unloadModels()">Unload Loaded Models</button>
           </div>
         </div>
       </div>
@@ -1007,7 +749,8 @@
           aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
-        <div class="panel-section-title">My Documents</div>
+        <div class="panel-section-title">My Documents <span id="savedDocCount"></span></div>
+        <p class="text-muted">Your five most recent documents are saved locally. Export important work before older drafts are automatically removed.</p>
         <div id="savedDocsModalList" style="margin-bottom:14px;font-size:12.5px;"></div>
         <div class="divider"></div>
         <div class="panel-section-title">Built-In Fictional Examples</div>
@@ -1132,7 +875,8 @@
       </div>
       <div class="modal-body">
         <label class="fmt-label" for="equationInput">Formula / Expression</label>
-        <input type="text" id="equationInput" class="input" placeholder="e.g., E = mc^2  or  sum(w_i * x_i) = y">
+        <input type="text" id="equationInput" class="input" placeholder="e.g., E=mc^2 or \ce{H2O}">
+        <label id="equationDisplayRow"><input id="equationDisplay" type="checkbox"> Display on its own line</label>
         <div id="equationPreview"
           style="margin-top:10px;padding:10px;background:var(--col-bg-2);border-radius:var(--radius-xs);font-family:var(--font-mono);font-size:13px;min-height:36px;">
         </div>
@@ -1196,21 +940,88 @@
           <code>Ctrl+\</code> Outline.</p>
         <p style="margin-top:8px;"><strong>Clipboard Paste:</strong> Browsers gate script clipboard access; press
           <code>Ctrl+V</code> directly in the editor if prompted.</p>
-        <p style="margin-top:8px;"><strong>Research Language Engine (RLE):</strong> Runs locally with semantic embeddings and deterministic rules—never rewriting or fabricating research facts.</p>
+        <p style="margin-top:8px;"><strong>Intelligent Structuring</strong> organizes statements from the sources you provide and flags conflicting or incomplete evidence for review.</p>
       </div>
       <div class="modal-footer"><button class="btn btn-primary" onclick="APP.closeModal('helpModal')">Got it</button>
       </div>
     </div>
   </div>
 
+  <dialog id="wordTemplateDialog" class="research-tools-dialog" aria-labelledby="wordTemplateTitle">
+    <h2 id="wordTemplateTitle">Preview Word template</h2>
+    <p id="wordTemplateDetails"></p>
+    <form onsubmit="APP.saveWordTemplate(event)">
+      <label for="wordTemplateName">Template name</label>
+      <input class="input" id="wordTemplateName" maxlength="64" required>
+      <p id="wordTemplateStatus" role="status"></p>
+      <button class="btn btn-primary" type="submit">Save template</button>
+      <button class="btn btn-ghost" type="button" onclick="this.closest('dialog').close()">Cancel</button>
+    </form>
+  </dialog>
+
+  <dialog id="organizeDialog" class="research-tools-dialog" aria-labelledby="organizeTitle">
+    <div class="research-tools-header">
+      <h2 id="organizeTitle">Structure manuscript</h2>
+      <form method="dialog"><button class="btn btn-ghost" value="cancel" aria-label="Close structuring">Close</button></form>
+    </div>
+    <p id="organizeStatus" role="status"></p>
+    <div id="organizeItems"></div>
+    <button class="btn btn-primary" id="organizeApply" type="button">Apply selected moves</button>
+  </dialog>
+
+  <dialog id="experimentRecords" class="research-tools-dialog experiment-dialog" aria-labelledby="experimentTitle">
+    <div class="research-tools-header">
+      <h2 id="experimentTitle">Experiment Records</h2>
+      <form method="dialog"><button class="btn btn-ghost" aria-label="Close Experiment Records">Close</button></form>
+    </div>
+    <div class="experiment-actions">
+      <button class="btn btn-primary btn-xs" type="button" id="extractExperiments">Extract from originals</button>
+      <label>Compare saved version <select class="input" id="experimentVersion"></select></label>
+      <button class="btn btn-secondary btn-xs" type="button" id="downloadReproducibility">Download reproducibility report</button>
+    </div>
+    <p role="status" id="experimentStatus"></p>
+    <div id="experimentContents"></div>
+  </dialog>
+  <dialog id="researchDNA" class="research-tools-dialog" aria-labelledby="dnaTitle">
+    <form method="dialog" class="modal-header">
+      <h2 id="dnaTitle">Research DNA</h2>
+      <button class="btn btn-ghost" value="close" aria-label="Close">×</button>
+    </form>
+    <input id="dnaFilter" class="input" type="search" placeholder="Find a file, page or excerpt" aria-label="Find source blocks">
+    <p id="dnaCount" class="text-muted" role="status"></p>
+    <div id="dnaResults"></div>
+  </dialog>
+
+  <dialog id="citationManager" class="research-tools-dialog" aria-labelledby="citationTitle">
+    <form method="dialog" class="modal-header">
+      <h2 id="citationTitle">Citation manager</h2>
+      <button class="btn btn-ghost" value="close" aria-label="Close">×</button>
+    </form>
+    <label>Import BibTeX or RIS <input id="citationFile" type="file" accept=".bib,.ris"></label>
+    <label>Style <select class="input" id="citationStyle"><option value="apa">APA</option><option value="vancouver">Vancouver</option></select></label>
+    <label>Reference <select class="input" id="citationLibrary"></select></label>
+    <button class="btn btn-primary" type="button" id="insertManagedCitation">Insert citation</button>
+    <button class="btn btn-secondary" type="button" id="renumberCitations">Update citations</button>
+    <button class="btn btn-secondary" type="button" id="previewBibliography">Preview bibliography</button>
+    <button class="btn btn-secondary" type="button" id="appendBibliography">Append bibliography</button>
+    <p id="citationStatus" role="status"></p>
+    <div id="citationBibliography"></div>
+    <small><a href="https://citationstyles.org/" target="_blank" rel="noopener">Citation Style Language</a> · <a href="https://github.com/zotero/citeproc-js" target="_blank" rel="noopener">citeproc-js by Frank Bennett</a> · <a href="/static/casual-docs/dist/licenses/CITATIONS-NOTICE.txt" target="_blank" rel="noopener">Licenses</a></small>
+  </dialog>
+
+  <script src="static/js/editorial.js"></script>
+  <script src="static/js/workflow.js"></script>
+  <script src="static/js/workspace-modes.js"></script>
   <script src="static/js/editor.js"></script>
   <script src="static/js/upload.js"></script>
   <script src="static/js/document-tree.js"></script>
   <script src="static/js/ai-assistant.js"></script>
   <script src="static/js/ai-dock.js"></script>
   <script src="static/js/export.js"></script>
+  <script src="static/js/draft-store.js"></script>
   <script src="static/js/versions.js"></script>
   <script src="static/js/app.js"></script>
+  <script src="static/js/experiment-records.js"></script>
 </body>
 
 </html>

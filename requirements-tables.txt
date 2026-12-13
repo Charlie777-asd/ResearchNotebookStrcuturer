@@ -1,0 +1,2 @@
+-r requirements.txt
+camelot-py==2.2.0

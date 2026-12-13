@@ -66,7 +66,9 @@ def save_chunk_index_sqlite(doc_key: str, chunks: list[dict]) -> None:
                 "INSERT OR REPLACE INTO doc_chunks (doc_key, chunks_json, updated_at) VALUES (?, ?, ?)",
                 (doc_key, json.dumps(chunks, ensure_ascii=False), time.time()),
             )
-            # Keep SQLite cache strictly bounded to latest 50 indexed docs
+            # Keep SQLite cache bounded by age (7 days) and count (latest 50 docs)
+            cutoff = time.time() - 7 * 86400
+            conn.execute("DELETE FROM doc_chunks WHERE updated_at < ?", (cutoff,))
             conn.execute(
                 "DELETE FROM doc_chunks WHERE doc_key NOT IN (SELECT doc_key FROM doc_chunks ORDER BY updated_at DESC LIMIT 50)"
             )

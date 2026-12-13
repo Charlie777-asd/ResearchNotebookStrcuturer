@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 
 from bs4 import BeautifulSoup
+from research_engine.validation.source_ledger import audit_source_ids
 
 try:
     from rapidfuzz import fuzz
@@ -274,25 +275,22 @@ def validate_document(
             })
 
     # 7. Source content preservation invariant
-    accounted_ok = bool(mapping_result.get("all_blocks_accounted", True))
     if blocks:
-        present_count = sum(
-            1 for bid, b in block_lookup.items()
-            if bid in (html_content or "") or bid in unassigned_ids or str(b.get("text") or "")[:40] in (html_content or "")
-        )
-        if not accounted_ok or present_count < len(block_lookup):
+        anchors = {str(node["data-block-id"]) for node in soup.select("[data-block-id]")} if soup else set()
+        ledger = mapping_result.get("assembly_integrity") or audit_source_ids(blocks, anchors, unassigned_ids, duplicates)
+        if not ledger["ok"] or not mapping_result.get("all_blocks_accounted", True):
             issues.append({
                 "severity": "error",
                 "category": "critical_issues",
                 "code": "source_preservation",
                 "title": "Source Block Preservation Mismatch",
                 "location": "Document Assembly",
-                "message": "One or more source blocks are not accounted for between canvas and unassigned queue.",
+                "message": f"Source identity mismatch: {ledger}.",
                 "action": "Click Reassemble to restore all extracted source content verbatim.",
                 "expected_effect": "Guarantees zero silent data loss.",
             })
         else:
-            checks.append({"code": "source_preservation", "status": "pass", "message": f"All {len(block_lookup)} source block(s) preserved verbatim."})
+            checks.append({"code": "source_preservation", "status": "pass", "message": f"All {len(block_lookup)} source block identity/identities accounted for. Content fidelity requires separate verification."})
 
     # Word count & empty document check
     word_count = len(re.findall(r"\w+", plain_for_refs))

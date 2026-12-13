@@ -1,0 +1,205 @@
+# Original synthetic research passages for STRUCTURA, AGPL-3.0-only.
+# Header: document ID | split | discipline | document type. Passage: role code | content.
+@t01|train|acoustics|laboratory notes
+B|Tiled corridors often channel sound in ways that room-average absorption cannot represent.
+O|We set out to find the smallest receiving distance at which wall relief matters.
+L|Benda's 1984 corridor study estimated attenuation from an unoccupied, carpeted model.
+P|At each angle the source emitted a sweep, paused for ten seconds, and repeated the sequence.
+E|Two microphones were compared against a single reference tone before any spectrum was accepted.
+R|The muted insert yielded 4.080 dB less reflection at the third band.
+I|The notch could arise from wall spacing instead of absorption by the insert.
+U|The estimates apply only to straight corridors with closed doors.
+F|An open-door series is scheduled for the next campaign.
+@t02|train|archaeology|field memorandum
+L|A previous excavation interpreted the refuse pits as sequential occupation layers.
+O|Could the striations distinguish prolonged use from one episode of refilling?
+D|Fifty-six fragments came from three exposed areas along the northern cut.
+X|Several joins crossed inventory numbers; connected fragments were counted as one object.
+R|No burnishing marks were found on the underside.
+I|Reworked clay might explain why the deepest fragments have the same texture.
+Q|Locker: return the visitor badge before lunch.
+N|Third card probably goes here.
+@t03|train|economics|analysis plan
+B|Price observations collected at different times can disguise temporary shortages.
+O|We want to estimate the share of price variance attributable to time of day.
+A|The estimator removes trader-specific means and fits a common coefficient on the residuals.
+E|Out-of-sample error will be calculated on a calendar month held back from all fitting.
+P|At the close of each trading day the team exported quotes using the same date boundary.
+D|Raw trades came from published exchange summaries for six calendar months.
+X|Straight duplicate deposits were retained once when trader, timestamp, and value agreed.
+R|August had 17.20% fewer quotations after the boundary correction.
+U|The quotation logs omit privately negotiated trades.
+@t04|train|literary studies|annotation notes
+B|Different editions can encode speaker changes through spacing alone.
+L|The 1962 edition regularized dialogue punctuation without restoring the manuscript layout.
+P|Each reader marked boundaries independently and compared annotations after the second reading.
+E|Disagreement was counted against the adjudicated boundaries, with separate totals for insertions and removals.
+R|Four of the uncertain headings are present in all three witnesses.
+I|The repeated headings could mark a change of voice rather than a new chapter.
+F|A next study could include translations from the same period.
+C|Taken together, the variants support comparing editions before assigning dialogue turns.
+@t05|train|public health|observational notes
+B|Clinic attendance affects the denominator used to report missed follow-ups.
+D|Appointment logs were supplied by four community clinics.
+X|Rescheduled appointments shared one identifier and were grouped into episodes of care.
+P|Observers recorded whether each episode included a follow-up within the next 28 days.
+R|The first tally was 58 missed visits. The corrected tally was 51 visits.
+U|The register does not cover people who moved out of the area.
+I|Changes in reminder scheduling may contribute to the difference.
+Q|Check with facilities about projector collection.
+N|See if anyone still has the blue version.
+@t06|train|applied mathematics|theoretical notes
+B|Affine projections onto overlapping subspaces need not commute.
+O|The aim is to bound the residual when two contractions are alternated.
+L|An earlier bound applies only when both constraints share an eigenbasis.
+A|Let M denote the restriction of T to the orthogonal complement of its fixed points.
+R|The computed sequence oscillated between 0.125 and 0.375 over the first eight terms.
+U|The proof uses a finite norm bound and provides no statement about unbounded operators.
+C|The residual bound therefore applies when both operators obey the stated contraction condition.
+F|One possible extension would replace the fixed coefficients with a controlled sequence.
+S|[4] A. Morin (1989). Projections on affine domains. Annals of Applied Methods, 3, 71–85.
+@t07|train|oceanography|ship log
+D|Temperature casts were collected from the upper fifty metres at nine stations.
+X|Remove the second copy of a cast when station number and deployment minute coincide.
+P|At station start, wait for stabilization before lowering the instrument to the marked depth.
+R|At the shelf break, the recorded temperature changed by −0.430 °C.
+I|The sharper gradient is compatible with a displaced thermocline.
+U|Because nighttime casts were cancelled, the series cannot resolve a daily cycle.
+O|Determine whether the nearshore gradient persists beyond the tidal front.
+Q|Renew the parking permit for the instrument van on Monday.
+@t08|train|human geography|interview memo
+B|Bus transfer timing can affect access independently of straight-line distance.
+L|The first service audit used published schedules and excluded reports from riders.
+D|We interviewed residents at six neighborhood centers from April to July.
+X|Stop names in multiple languages were reconciled using the same transport identifier.
+P|Interviewers used two scenarios for each participant and reversed their order for alternate interviews.
+R|Participants described seven cases where the service map omitted a usable transfer.
+I|Wait duration appears to matter more when passengers are uncertain about the connecting stop.
+U|The interviews did not include people who no longer use the transit network.
+C|A route-level map is inadequate for the transfer barriers described in these interviews.
+@t09|train|mechanical engineering|test bench notes
+O|Test whether varying receiver mass changes the phase lag under the same load.
+A|The controller feeds the measured angle into a second-order filter before issuing the drive signal.
+P|Prepared specimens were tightened to 0.950 N·m and rotated at 20 rpm for twelve cycles.
+E|A blinded technician repeated the load estimate using the independent gauge.
+R|The final mean lag was 0.070 s. The preliminary display showed 0.071 s.
+I|A compliance change would account for both the lag and the longer return.
+U|These tests did not reproduce the highest installation temperature.
+F|Repeat the same ramp at high humidity using the sealed receiver.
+N|Probably use the one with the longer cable?
+@t10|train|information science|system investigation
+B|Input queues report occupancy at discrete sampling times, which can hide short bursts.
+L|Earlier benchmarks assumed that publishing and acknowledgement took the same route.
+A|Each worker hashes the event key to pick a bounded partition and retains one watermark per source.
+P|Replay the reference stream three times with queue limits of 512, 1024, and 2048.
+E|The holdback workload is compared using the median of three runs with a cold cache.
+R|No duplicate acknowledgements appeared after the worker recovered from the injected fault.
+I|The narrower tail suggests that partition skew was reduced.
+C|The bounded retry design can preserve acknowledgement order under the tested load.
+F|Evaluate retention limits when consumers join halfway through the stream.
+@t11|train|sociology|coding log
+B|Question wording can influence what respondents count as unpaid support.
+O|We asked whether care shifts to different family members after a move.
+D|Four community groups supplied consented interview summaries.
+X|The analysts removed three repeated interview summaries flagged by matching anonymized IDs.
+P|Coders marked episodes of practical help separately from evidence of emotional support.
+E|A second reader independently reviewed a random tenth of the passages.
+R|Twelve households reported weekly exchanges with a relative outside their town.
+U|The small number of failed interviews makes nonresponse bias difficult to estimate.
+N|Follow up on that next time?
+@t12|train|paleoclimate|structured excerpt
+B|Periods with increased dust can coincide with either drier conditions or stronger winds.
+L|The reference chronology used a single layer dated by one calibration curve.
+O|We investigate whether two cores encode a common regional signal.
+D|The samples were obtained from two ice cores taken 600 m apart.
+P|A ten-second stabilization phase preceded each isotope reading.
+R|The same sequence began in the western core at 143.70 m.
+I|A slight depth offset is consistent with uneven accumulation.
+C|The paired cores support using the marker when absolute dates are uncertain.
+S|G. Amini and R. Lutz (2015). Markers in paired cores. Climatic Archive Review, 17, 10–22.
+@t13|train|social policy|review protocol
+O|Which family supports were evaluated after eligibility changed?
+D|The review team searched a municipal registry and a cross-jurisdictional catalog.
+X|Screening cut 264 unique titles to 51 full records.
+L|Earlier syntheses grouped preschool coverage with services for older children.
+P|Two reviewers read each full record and recorded one agreement decision.
+E|Coverage was evaluated against a preregistered list of outcomes for carers and children.
+R|Only three retained evaluations compared changes for both groups.
+U|Private reports absent from the catalogs are outside the review scope.
+F|A subsequent update should check administrative series in another jurisdiction.
+@t14|train|optics|laboratory notebook
+B|Camera alignment errors affect measured spot size even if the mirror surface stays fixed.
+O|Find out whether trace jitter changes with exposure length.
+A|We compute the centroid using an intensity-weighted sum inside a fixed-radius window.
+P|Turn the exposure dial through all four steps while keeping the attenuation fixed at 1.20 OD.
+R|One frame suggested 9.90 μm; averaging the repeated frames gave 9.84 μm.
+I|A scanner threshold may have suppressed a dim outer ring.
+U|The short exposure images were too noisy to resolve a second component.
+Q|Buy batteries for the conference remote.
+N|This needs a second look later.
+@t15|train|education|qualitative memo
+B|Transfer students sometimes arrive after informal study groups have formed.
+L|The prior project examined transfer timing using enrollment records but did not interview students.
+D|We recorded reflective diaries from participants during their first term.
+X|Erroneously duplicated diary entries were identified by date and opening line.
+P|Reviewers marked each quoted episode as new contact, existing relationship, or unclear.
+R|Eight diaries mention asking a peer for guidance during orientation.
+I|The accounts point to routine greetings as a first step toward stronger ties.
+C|Group introductions deserve consideration in future evaluations of orientation practice.
+S|[7] K. Leone (2012). Orientation practices. Studies of Campus Transition, 6, 43–61.
+@t16|train|food economics|incomplete notes
+B|Weekly prices can conceal shifts within a market day.
+O|We hypothesized that outlet size would weaken price sensitivity.
+D|Receipts were collected by agreement from three small retailers.
+X|Records with two bank authorizations were consolidated after checking the final paid amount.
+R|The per-unit estimate fell to 2.030 credits once duplicate authorizations were removed.
+U|The collection excludes purchases made outside the shop.
+Q|Reminder: send the travel claim to the office.
+F|Compare weekday and weekend estimates during the next collection window.
+N|Some boxes are still marked wrong, maybe C.
+@d01|dev|architecture|survey excerpt
+B|A facade can cast intermittent shadows into neighboring rooms at the same solar elevation.
+O|How much does opening depth change the interval of direct light?
+L|The reference survey measured midwinter only and pooled openings of different depths.
+A|The simulation casts one ray per viewport cell and records the first occluding surface.
+P|Technicians recorded one frame every six minutes without moving the reference grid.
+R|Direct illumination began 22.0 minutes later on the recessed side.
+I|The shift is consistent with attenuation by the external overhang.
+U|Tests made without glazing have limited transfer to the finished building.
+N|Same corner next time?
+@d02|dev|bibliometrics|review notes
+D|We downloaded citation records from two public institutional indexes.
+X|After matching by title, venue, and year, 401 entries were reduced to 287 articles.
+E|A random sample of forty record pairs was scored against adjudicated links.
+R|The two sources shared 112 unique records after removal of duplicated indexes.
+U|This audit did not inspect articles without publication dates.
+F|A follow-on review should compare venue aliases across languages.
+S|P. Dressel (2011). Venue-level citation indexes. Journal of Reference Systems, 8, 22–38.
+Q|Pay the credit for the workshop lunch before checkout.
+@d03|dev|botanical ecology|field observations
+B|Seed retention may differ between exposed and sheltered faces of the same slope.
+O|We intended to test whether wind exposure changes initial establishment.
+L|Prior work by Yeo (2009) placed the traps only below the shelter line.
+P|Three traps per plot were emptied at dawn and reset before noon.
+E|Counting repeatability was assessed by giving identical trays to two observers.
+R|No seed cases were retained after the third storm.
+I|The empty traps might reflect movement through the plot rather than failed establishment.
+C|Colonization estimates should therefore combine trap records with direct counts.
+@d04|dev|numerical analysis|proof notebook
+A|Write M(x) for the orthogonal projection of x onto the closure of the trial subspace.
+O|We ask whether the solution operator remains continuous at the boundary.
+P|We applied the same damping factor to every test sequence and stopped at tolerance 0.0004.
+N|This is the unlabeled image from the previous week.
+R|The projected and unprojected iterates agreed through step 22.
+U|Continuity under discontinuous forcing remains outside the proof.
+C|The comparison supports treatment of the projected map as a limiting case.
+F|One next question is whether the boundedness premise can be relaxed.
+@d05|dev|museum studies|research memorandum
+B|Storage catalogues document access history less consistently than conservation history.
+D|Eight accession books were photographed for transcription.
+X|The team excluded empty accession numbers before linking folios to the scanned registers.
+L|The earliest inventory survey counted notes by page instead of accession.
+E|Each transcription was checked against a randomly selected photographed folio.
+R|There were 19 unique late access requests, compared with an initial tally of 23.
+I|A separate request log may explain the difference between the two tallies.
+Q|Collect the spare archive card at the staff desk.

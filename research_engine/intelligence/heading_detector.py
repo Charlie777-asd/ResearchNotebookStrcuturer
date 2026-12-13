@@ -21,14 +21,18 @@ KNOWN_HEADING_ALIASES: dict[str, str] = {
     "problem motivation": "introduction",
     "problem statement": "problem_statement",
     "objectives": "objectives",
+    "aims": "objectives",
+    "goals": "objectives",
     "objectives & scope": "objectives",
     "scope": "objectives",
     "research questions": "introduction",
     "hypothesis": "introduction",
     "related work": "related_work",
+    "related research": "related_work",
     "literature review": "related_work",
     "literature survey": "related_work",
     "prior work": "related_work",
+    "prior art": "related_work",
     "search strategy": "search_strategy",
     "search & inclusion criteria": "search_strategy",
     "taxonomy": "taxonomy",
@@ -40,7 +44,11 @@ KNOWN_HEADING_ALIASES: dict[str, str] = {
     "methods": "methodology",
     "materials and methods": "methodology",
     "procedure": "methodology",
+    "protocol": "methodology",
     "sampling procedure": "methodology",
+    "model formulation": "methodology",
+    "optimization model": "methodology",
+    "proposed model": "methodology",
     "system design": "methodology",
     "system architecture": "methodology",
     "architecture": "methodology",
@@ -48,8 +56,13 @@ KNOWN_HEADING_ALIASES: dict[str, str] = {
     "approach": "methodology",
     "intervention & methodology": "methodology",
     "experimental setup": "experimental_setup",
+    "apparatus": "experimental_setup",
+    "cohort": "experimental_setup",
     "testbed": "experimental_setup",
     "dataset": "experimental_setup",
+    "dataset preparation": "experimental_setup",
+    "data preparation": "experimental_setup",
+    "experimental data": "experimental_setup",
     "parameters": "experimental_setup",
     "results": "results",
     "field readings": "results",
@@ -61,6 +74,7 @@ KNOWN_HEADING_ALIASES: dict[str, str] = {
     "findings": "results",
     "discussion": "discussion",
     "limitations": "discussion",
+    "limitation": "discussion",
     "risks & limitations": "discussion",
     "threats to validity": "discussion",
     "conclusion": "conclusion",
@@ -68,6 +82,8 @@ KNOWN_HEADING_ALIASES: dict[str, str] = {
     "conclusion & future work": "conclusion",
     "conclusion & recommendations": "conclusion",
     "future work": "conclusion",
+    "future directions": "conclusion",
+    "future research": "conclusion",
     "acknowledgements": "acknowledgements",
     "acknowledgments": "acknowledgements",
     "references": "references",
@@ -80,7 +96,7 @@ KNOWN_HEADING_ALIASES: dict[str, str] = {
 def normalize_heading_text(raw: str) -> str:
     txt = re.sub(r"^(?:#{1,6}\s+)", "", (raw or "").strip())
     txt = re.sub(r"^(?:chapter\s+\d+\s*[:\-—]\s*)", "", txt, flags=re.IGNORECASE)
-    txt = re.sub(r"^(?:[IVXLCDM]+|\d+(?:\.\d+)*)\.\s*", "", txt, flags=re.IGNORECASE)
+    txt = re.sub(r"^(?:[IVXLCDM]+|\d+(?:\.\d+)*)\.?\s+", "", txt, flags=re.IGNORECASE)
     txt = re.sub(r"[:\-—]+$", "", txt).strip().lower()
     return txt
 

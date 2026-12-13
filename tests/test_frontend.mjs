@@ -488,64 +488,33 @@ test('EDITOR.sanitizeHtml strips XSS vectors while preserving safe research form
   assert.match(clean, /<table>/);
 });
 
-test('EDITOR.setMarkdownContent vs setRawHTML and VERSIONS restore preserve HTML structure', () => {
-  const { sandbox, dom } = loadFrontendEnv();
-  sandbox.EDITOR.init();
-  sandbox.VERSIONS.init();
-
-  sandbox.EDITOR.setMarkdownContent('# Main Title\n\n## Methodology\n\nWe used **copper** sulfate.\n\n- Step 1\n- Step 2');
-  const firstHtml = sandbox.EDITOR.getContent();
-  assert.match(firstHtml, /<h1>Main Title<\/h1>/);
-  assert.match(firstHtml, /<h2>Methodology<\/h2>/);
-  assert.match(firstHtml, /<strong>copper<\/strong>/);
-  assert.match(firstHtml, /<ul>/);
-
-  // Save version and mutate editor, then restore
-  const v = sandbox.VERSIONS.save('Snap 1');
-  sandbox.EDITOR.setRawHTML('<p>Temporary change</p>');
-  sandbox.VERSIONS.restore(v.id);
-
-  const restored = sandbox.EDITOR.getContent();
-  assert.match(restored, /<h1>Main Title<\/h1>/);
-  assert.match(restored, /<h2>Methodology<\/h2>/);
-  assert.doesNotMatch(restored, /<p><h1>/);
-  assert.equal(dom.elementsById.get('autosaveStatus').querySelector('span').textContent, 'Saved');
-});
-
-test('EDITOR safe DOM find & replace does not corrupt HTML tags or attributes', () => {
-  const { sandbox, dom } = loadFrontendEnv();
-  sandbox.EDITOR.init();
-  // Search term "class" appears both in text AND in HTML attribute `class="equation"`
-  sandbox.EDITOR.setRawHTML('<p>This class of crystal has <span class="equation">class_x = 1</span> and another class note.</p>');
-
-  dom.elementsById.get('findInput').value = 'class';
-  dom.elementsById.get('replaceInput').value = 'group';
-
-  sandbox.EDITOR.findNext();
-  assert.equal(dom.elementsById.get('findCount').textContent, '1 of 3');
-
-  sandbox.EDITOR.replaceOne();
-  const afterOne = sandbox.EDITOR.getContent();
-  assert.match(afterOne, /class="equation"/, 'HTML attribute class="equation" must remain intact');
-  assert.match(afterOne, /This group of crystal/);
-
-  sandbox.EDITOR.replaceAll();
-  const afterAll = sandbox.EDITOR.getContent();
-  assert.match(afterAll, /class="equation"/, 'replaceAll must not corrupt HTML attribute');
-  assert.match(afterAll, /This group of crystal/);
-  assert.match(afterAll, /another group note/);
-});
-
-test('EDITOR.insertAiResult works cleanly even with no editor selection', () => {
+test('Markdown migration stages headings and formatting for the native bridge', () => {
   const { sandbox } = loadFrontendEnv();
-  sandbox.EDITOR.init();
-  sandbox.EDITOR.setRawHTML('<h1>Paper</h1><p>Intro text.</p>');
-  sandbox.EDITOR.clearSavedSelection();
+  let queued;
+  sandbox.window.CASUAL_DOCS = {isActive: () => false, load: (...args) => { queued = args; }};
+  sandbox.EDITOR.setMarkdownContent('# Main Title\n\n## Methodology\n\nWe used **copper** sulfate.\n\n- Step 1\n- Step 2');
+  assert.match(queued[0], /<h1>Main Title<\/h1>/);
+  assert.match(queued[0], /<h2>Methodology<\/h2>/);
+  assert.match(queued[0], /<strong>copper<\/strong>/);
+  assert.match(queued[0], /<ul>/);
+  sandbox.EDITOR.setRawHTML('<p>Previously saved draft</p>', {nativeKey:'saved-key'});
+  assert.equal(queued[1].nativeKey, 'saved-key');
+});
 
-  sandbox.EDITOR.insertAiResult('## Discussion\n\nObserved growth supports the **hypothesis**.', 'append-section');
-  const html = sandbox.EDITOR.getContent();
-  assert.match(html, /<h2>Discussion<\/h2>/);
-  assert.match(html, /<strong>hypothesis<\/strong>/);
+test('AI insertion and history commands target the active native document', () => {
+  const { sandbox } = loadFrontendEnv();
+  const calls = [];
+  let active = true;
+  sandbox.window.CASUAL_DOCS = {
+    isActive:() => active, insert:(...args) => calls.push(args),
+    undo:() => calls.push(['undo']), redo:() => calls.push(['redo']),
+  };
+  sandbox.EDITOR.insertAiResult('## Discussion', 'append-section');
+  sandbox.EDITOR.undo();
+  sandbox.EDITOR.redo();
+  active = false;
+  sandbox.EDITOR.insertAiResult('Should not be inserted', 'append');
+  assert.deepEqual(calls, [['## Discussion','append'], ['undo'], ['redo']]);
 });
 
 test('EXPORT DOM-based Markdown & LaTeX honor headings, tables, and export options', () => {
@@ -556,6 +525,9 @@ test('EXPORT DOM-based Markdown & LaTeX honor headings, tables, and export optio
     '<h2>References</h2><p>[1] Paper A</p>'
   );
 
+  const nativeHTML = () => sandbox.EDITOR.getContent();
+  sandbox.window.CASUAL_DOCS = { isActive:() => false, load() {} };
+  sandbox.EDITOR.getCleanHTML = nativeHTML;
   dom.elementsById.get('exportTOC').checked = true;
   dom.elementsById.get('exportRefs').checked = false;
   dom.elementsById.get('exportHdrFtr').checked = false;
@@ -577,20 +549,163 @@ test('EXPORT DOM-based Markdown & LaTeX honor headings, tables, and export optio
   assert.match(texFile.content, /\\textbf\{effect\} \\& rate/);
   assert.match(texFile.content, /\\begin\{tabular\}/);
   assert.doesNotMatch(texFile.content, /\\bibliography\{references\}/);
+
+  sandbox.EDITOR.setRawHTML('<table><tr><th colspan="2">Trial</th><th>Value</th></tr>' +
+    '<tr><td rowspan="2">α</td><td>007</td><td>1.25<br>mg</td></tr><tr><td>008</td><td>-3.10</td></tr></table>');
+  sandbox.EXPORT.toTXT();
+  const plain = downloads.pop();
+  assert.match(plain.content,/Trial\t\tValue\nα\t007\t1\.25\\nmg\n\t008\t-3\.10/);
 });
 
-test('HTML, CSS & JS static integration checks (restored Experience A hero & animations, guided workflow, 7-menu collapsed workspace)', () => {
+test('portable exports use the active paper, preserve citations and avoid repeated titles', () => {
+  const { sandbox, dom, downloads } = loadFrontendEnv();
+  const cfg = {id:'acm',page:{width_mm:215.9,height_mm:279.4,margins_mm:{left:18,right:18,top:18,bottom:18}},
+    layout:{columns:2,column_gap_mm:6.3},typography:{body_size_pt:10,line_spacing:1.2,paragraph_spacing_pt:4}};
+  sandbox.APP = sandbox.window.APP = {getLayoutConfig:()=>cfg};
+  sandbox.window.CASUAL_DOCS = {isActive:()=>false,load(){}};
+  sandbox.EDITOR.getCleanHTML = () => '<h1>Edited Title</h1>\n<p data-author="true">Byline</p>\n<h2 data-section-id="results">Results</h2><p>4.56 [1]</p>';
+  dom.elementsById.get('exportTOC').checked = false;
+  for (const format of ['toLaTeX','toTXT','toHTML','toMarkdown']) {
+    sandbox.EXPORT[format]();
+    const file = downloads.pop().content;
+    assert.equal(file.split('Edited Title').length,2);
+    assert.ok(file.includes('4.56 [1]'));
+    if (format === 'toLaTeX') {
+      assert.ok(file.includes('\\setlength{\\columnsep}{6.3mm}'));
+      assert.ok(file.includes('\\twocolumn['));
+      assert.ok(file.includes('paperwidth=215.9mm'));
+      assert.ok(file.indexOf('Byline') < file.indexOf('\\section*{Results}'));
+    }
+  }
+});
+
+test('guided uploads show filenames, actual word counts, and full editable previews', async () => {
+  const { sandbox, dom } = loadFrontendEnv();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'static', 'js', 'app.js'), 'utf8'), sandbox);
+  const initial = dom.registerEl('gwInitialFileInput', 'input');
+  const add = dom.registerEl('gwAddFileInput', 'input');
+  const queued = dom.registerEl('gwStep1QueuedChips');
+  dom.registerEl('gwRetryFiles', 'button');
+  const preview = dom.registerEl('gwExtractedPreview');
+  const counts = ['gwFileCount', 'gwBlockCount', 'gwWordCount'].map(id => dom.registerEl(id));
+  ['gwStepNum', 'gwStepTitle', 'gwReviewFileChips'].forEach(id => dom.registerEl(id));
+
+  const longText = 'Repeated observation. '.repeat(100) + 'Final TXT sentence.';
+  const firstBatch = [
+    ['study.pdf', 'PDF source text.', 3],
+    ['study.docx', '| Result |\n| --- |\n| 4.5 mg |', 4],
+    ['study.txt', longText, 203],
+    ['study.md', '# Markdown heading\n\n<marker> preserved.', 4],
+    ['study.csv', 'trial,result\nsample,confirmed', 4],
+  ];
+  const batches = [firstBatch, [
+    ['study.txt', 'First matching name.', 3],
+    ['study.txt', 'Second matching name.', 3],
+  ]];
+  const toasts = [];
+  sandbox.showToast = (message, type) => toasts.push({ message, type });
+  sandbox.IntersectionObserver = class {};
+  sandbox.FormData = FormData;
+  sandbox.URLSearchParams = URLSearchParams;
+  sandbox.location = { search: '' };
+  sandbox.performance = { getEntriesByType: () => [] };
+  sandbox.window.addEventListener = () => {};
+  sandbox.setTimeout = () => {};
+  sandbox.fetch = async (url, options) => {
+    if (url !== '/api/upload-multi') return { json: async () => ({}) };
+    const batch = batches.shift();
+    assert.equal(options.method, 'POST');
+    assert.deepEqual(options.body.getAll('files'), batch.map(([name]) => name));
+    return {
+      ok: true,
+      json: async () => ({
+        files: batch.map(([filename, , word_count], i) => ({
+          index: i + 1, filename, word_count, status: 'ok', pages: 1,
+        })),
+        blocks: batch.map(([filename, text, word_count], i) => ({
+          id: `B${i + 1}`, source_index: i + 1, filename, text, word_count, page: 1,
+          ...(filename.endsWith('.pdf') ? {
+            content_type: 'figure',
+            image_data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+          } : {}),
+        })),
+        merged_text_preview: longText.slice(0, 2000),
+      }),
+    };
+  };
+  sandbox.RESEARCH_WORKFLOW = sandbox.window.RESEARCH_WORKFLOW = {
+    url: path => path,
+    savedFiles: async () => [],
+    access: async () => undefined,
+    upload: async (url, form) => (await sandbox.fetch(url, { method: 'POST', body: form })).json(),
+  };
+  sandbox.document.addEventListener = (event, fn) => {
+    if (event === 'DOMContentLoaded') sandbox.onReady = fn;
+  };
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], sandbox);
+  await sandbox.onReady();
+
+  await initial._listeners.get('change')[0]({ target: { files: firstBatch.map(([name]) => name) } });
+  for (const [name, , words] of firstBatch) {
+    assert.ok(queued.textContent.includes(`${name} (${words} words)`), name);
+  }
+  await sandbox.gwNextStep();
+  assert.deepEqual(counts.map(el => el.textContent), ['5', '5', '218']);
+  assert.deepEqual(preview.querySelectorAll('textarea').map(el => el.textContent), firstBatch.map(([, text]) => text));
+  assert.match(preview.querySelector('img').getAttribute('src'), /^data:image\/png;base64,/);
+  for (const [name] of firstBatch) assert.ok(preview.textContent.includes(name), name);
+
+  await add._listeners.get('change')[0]({ target: { files: ['study.txt', 'study.txt'] } });
+  assert.deepEqual(counts.map(el => el.textContent), ['7', '7', '224']);
+  assert.deepEqual(preview.querySelectorAll('textarea').slice(-2).map(el => el.textContent),
+    ['First matching name.', 'Second matching name.']);
+  sandbox.removeStep2Source(5);
+  assert.deepEqual(counts.map(el => el.textContent), ['6', '6', '221']);
+  assert.equal(preview.querySelectorAll('textarea').at(-1).textContent, 'Second matching name.');
+  assert.equal(preview.querySelectorAll('textarea')[2].textContent, longText);
+  sandbox.updateBlockText(4, 'café,βeta\n---');
+  assert.equal(counts[2].textContent, '219');
+  sandbox.gwPrevStep();
+  await sandbox.gwNextStep();
+  assert.deepEqual(counts.map(el => el.textContent), ['6', '6', '219']);
+  assert.equal(preview.querySelectorAll('textarea')[4].textContent, 'café,βeta\n---');
+  assert.equal(preview.querySelectorAll('textarea').at(-1).textContent, 'Second matching name.');
+  assert.deepEqual(toasts.map(({ message, type }) => [message, type]), [
+    ['Added 5 file(s)', 'success'], ['Added 2 file(s)', 'success'],
+  ]);
+});
+
+test('outline nests actual heading levels without treating bold body text as a heading', () => {
+  const { sandbox, dom } = loadFrontendEnv();
+  sandbox.EDITOR.setRawHTML('<h1 data-document-title="true">Study</h1><h2>Methods</h2><h4>Sampling</h4><p><strong>Investigation:</strong> Author credit</p><h2>Results</h2>');
+  const sources = sandbox.EDITOR.getContent();
+  sandbox.window.CASUAL_DOCS = {
+    isActive:() => true, html:() => sources, outline:() => [{level:0,text:'Study'},{level:2,text:'Methods'},{level:4,text:'Sampling'},{level:2,text:'Results'}],
+  };
+  sandbox.EDITOR.updateOutline();
+  const outline = dom.elementsById.get('docOutline');
+  assert.equal(outline.querySelectorAll('ul').length, 3);
+  assert.deepEqual(outline.querySelectorAll('button').map(el => [el.getAttribute('data-level'), el.textContent]), [
+    ['0', 'Study'], ['2', 'Methods'], ['4', 'Sampling'], ['2', 'Results'],
+  ]);
+  assert.match(sandbox.EDITOR.getContent(), /Investigation:<\/strong> Author credit/);
+});
+
+test('editorial shell retains cinematic motion, workflow entry points and workspace controls', () => {
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const wsHtml = fs.readFileSync(path.join(ROOT, 'workspace.html'), 'utf8');
   const wsCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'workspace.css'), 'utf8');
   const homeCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'home.css'), 'utf8');
   const stylesCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'styles.css'), 'utf8');
+  const editorialCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'editorial.css'), 'utf8');
   const appJs = fs.readFileSync(path.join(ROOT, 'static', 'js', 'app.js'), 'utf8');
 
-  // Homepage Experience A: original animated hero + 3D preview, 3 primary actions, examples/templates/projects, 4-step guided workflow (no startup video overlay)
+  // Public illustrations, research desk and guided workflow
   assert.doesNotMatch(indexHtml, /id="videoIntroOverlay"/);
   assert.doesNotMatch(indexHtml, /id="introVideo"/);
-  assert.match(indexHtml, /class="hero-preview"/);
+  assert.match(indexHtml, /class="hero-artwork-img" src="\/static\/images\/workflow-research-v2\.webp"/);
+  assert.equal(indexHtml.match(/class="workflow-artwork-img" src="\/static\/images\/hero-research-v2\.webp"/g)?.length, 1);
   assert.match(indexHtml, /id="structureModeBtn"/);
   assert.match(indexHtml, /id="importModeBtn"/);
   assert.match(indexHtml, /id="tryExampleBtn"/);
@@ -601,15 +716,24 @@ test('HTML, CSS & JS static integration checks (restored Experience A hero & ani
   assert.match(indexHtml, /id="projectsGrid"/);
   assert.match(indexHtml, /id="guidedWorkflowModal"/);
   assert.match(indexHtml, /gwTemplateCardsGrid/);
-  assert.match(indexHtml, /class="loading-book"/);
+  assert.match(indexHtml, /class="brand-loader"/);
   assert.match(indexHtml, /escapeHtml\(String\(p\.title/);
-  // Original palette & animations preserved with reduced-motion accessibility guard
-  assert.match(stylesCss, /--col-primary:\s*#2563EB/);
-  assert.match(stylesCss, /@keyframes page-flip/);
+  assert.doesNotMatch(indexHtml, /editorial-research\.webp/);
+  assert.match(indexHtml, /class="hero-architecture"/);
+  assert.match(indexHtml, /id="asciiOpeningLoader"/);
+  assert.match(indexHtml, /id="gwSelectedPreview"/);
+  assert.match(wsHtml, /id="exportSubmit"/);
+  assert.match(stylesCss, /--surface-canvas:\s*#F3EFE6/i);
+  assert.match(stylesCss, /--forest:\s*#29483E/i);
+  assert.match(editorialCss, /@keyframes brand-stack/);
   assert.match(stylesCss, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(homeCss, /\.hero-preview/);
   assert.match(homeCss, /\.upload-banner/);
-  assert.match(wsHtml, /class="loading-book"/);
+  assert.match(wsHtml, /class="brand-loader"/);
+  for (const html of [indexHtml,wsHtml]) {
+    assert.match(html,/\bSTRUCTURA\b/);
+    assert.doesNotMatch(html,/ResearchAI|Casual Docs|Native RLE/);
+  }
   // Workspace: collapsed sidebars by default, 8 menus (File..Tools..Research..Help), AI Dock, Ruler, bottom status bar, overflow toolbar
   assert.match(wsHtml, /class="workspace-shell left-collapsed right-collapsed"/);
   assert.match(wsHtml, /id="wsMenubar"/);
@@ -620,18 +744,18 @@ test('HTML, CSS & JS static integration checks (restored Experience A hero & ani
   assert.match(wsHtml, /id="rpanel-ai"/);
   assert.match(wsHtml, /id="dockModeAskBtn"/);
   assert.match(wsHtml, /id="dockModePlanBtn"/);
-  assert.match(wsHtml, /id="dockModeAgentBtn"/);
-  assert.match(wsHtml, /id="aiAgentPane"/);
+  assert.doesNotMatch(wsHtml, /dockModeAgentBtn|aiAgentPane/);
   assert.match(wsHtml, /https:\/\/chatgpt\.com/);
   assert.match(wsHtml, /https:\/\/gemini\.google\.com/);
   assert.doesNotMatch(wsHtml, /gemini_byok|Integration Pending|Optional Preview \(Gemini\)/);
   assert.doesNotMatch(indexHtml, /Optional Gemini|gwOptGeminiBtn|Re-run with Gemini/);
   assert.match(wsHtml, /id="tab-validation"/);
-  assert.match(wsHtml, /id="editorRuler"/);
+  assert.match(wsHtml, /id="casualDocsHost"/);
+  assert.doesNotMatch(wsHtml, /editorContent|switchEditor|\/pagination\.js/);
   assert.match(wsHtml, /id="equationModal"/);
   assert.match(wsHtml, /id="specialCharsModal"/);
   assert.match(wsHtml, /static\/js\/ai-dock\.js/);
-  assert.match(wsHtml, /id="toolbarMoreBtn"/);
+  assert.match(wsHtml, /id="editorRecovery"/);
   assert.match(wsHtml, /id="wsStatusBar"/);
   assert.match(wsHtml, /id="orientationSelect"/);
   assert.match(wsHtml, /id="toggleLeftSidebarBtn"/);
@@ -647,53 +771,105 @@ test('HTML, CSS & JS static integration checks (restored Experience A hero & ani
   assert.match(appJs, /beforeunload/);
 });
 
-test('EDITOR formatting controls, zoom sync, landscape layout, page break, and getCleanHTML', () => {
-  const { sandbox, dom, downloads } = loadFrontendEnv();
-  sandbox.EDITOR.init();
-  sandbox.EDITOR.setRawHTML(
-    '<h2>1. Results</h2>' +
-    '<p class="structured-block" data-block-id="src1_p1_b1" data-source-file="lab.txt">Growth was <mark class="find-highlight">4.2</mark> mm.</p>' +
-    '<div class="page-break"><span class="page-break-label">Page Break</span></div>' +
-    '<p>Second page line.</p>'
-  );
-
-  // Word + page count status bar (excludes visual page-break UI label)
-  assert.equal(dom.elementsById.get('wordCount').textContent, '9');
-  assert.match(dom.elementsById.get('statusPageInfo').textContent, /^2 pages/);
-
-  // Zoom & bottom status bar zoom sync
+test('clean output, zoom and page break use the native SDK facade', () => {
+  const { sandbox } = loadFrontendEnv();
+  const calls = [];
+  sandbox.window.CASUAL_DOCS = {
+    isActive:() => true,
+    html:clean => clean ? '<p>Growth was 4.2 mm.</p>' : '<p data-block-id="src1">Growth was 4.2 mm.</p>',
+    zoom:scale => calls.push(scale), insertPageBreak:() => calls.push('break'),
+  };
   sandbox.EDITOR.setZoom(1.25);
-  assert.equal(dom.elementsById.get('zoomSelect').value, '1.25');
-  assert.equal(dom.elementsById.get('statusZoomSelect').value, '1.25');
-  assert.equal(dom.elementsById.get('pageZoomWrap').style['--doc-zoom'], '1.25');
+  sandbox.EDITOR.insertPageBreak();
+  assert.deepEqual(calls,[1.25,'break']);
+  assert.match(sandbox.EDITOR.getContent(), /data-block-id/);
+  assert.doesNotMatch(sandbox.EDITOR.getCleanHTML(), /data-block-id/);
+});
 
-  // Landscape orientation swaps page width & min-height
-  sandbox.EDITOR.applyLayoutConfig({
-    page: { size: 'Letter', orientation: 'landscape', width_mm: 215.9, height_mm: 279.4, margins_mm: { top: 20, right: 20, bottom: 20, left: 20 } },
-    typography: { font_family: 'Times New Roman, serif', body_size_pt: 12, line_spacing: 2 },
-    layout: { columns: 2, paragraph_spacing_pt: 8 }
-  });
-  const page1 = dom.elementsById.get('page1');
-  assert.equal(page1.style['--doc-font'], 'Times New Roman, serif');
-  assert.equal(page1.style['--doc-size'], '12pt');
-  assert.equal(dom.elementsById.get('fontSizeSelect').value, '12pt');
-  assert.ok(parseInt(page1.style['--page-width'], 10) > parseInt(page1.style['--page-min-height'], 10));
+/** Regression test: template dropdown change updates editor headings, not just metadata */
+test('template selection updates editor headings to match destination template schema', () => {
+  const { sandbox, dom } = loadFrontendEnv();
 
-  // Clipboard, SelectAll & RTF export API surface present
-  assert.equal(typeof sandbox.EDITOR.selectAll, 'function');
-  assert.equal(typeof sandbox.EDITOR.clipboardCut, 'function');
-  assert.equal(typeof sandbox.EXPORT.toRTF, 'function');
+  // Initialize APP module to access template functions
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'static', 'js', 'app.js'), 'utf8'), sandbox);
+  sandbox.onReady();
 
-  // Clean HTML strips UI markers and keeps semantic HTML
-  const cleanHtml = sandbox.EDITOR.getCleanHTML();
-  assert.doesNotMatch(cleanHtml, /page-break-label/);
-  assert.doesNotMatch(cleanHtml, /find-highlight/);
-  assert.doesNotMatch(cleanHtml, /data-block-id/);
-  assert.match(cleanHtml, /Growth was 4\.2 mm\./);
+  // Set up a document with content in IEEE template
+  sandbox.EDITOR.setRawHTML(`<h1>Test Paper</h1>
+    <h2 data-section-id="abstract">Abstract</h2>
+    <p>This study presents a novel approach to renewable energy storage.</p>
+    <h2 data-section-id="introduction">I. Introduction</h2>
+    <p>The problem is significant for sustainable development.</p>
+    <h2 data-section-id="methodology">III. Methodology</h2>
+    <p>We used a novel experimental method to test the hypothesis.</p>
+    <h2 data-section-id="results">V. Results</h2>
+    <p>The results show positive outcomes for the proposed method.</p>
+    <h2 data-section-id="conclusion">VII. Conclusion</h2>
+    <p>The work is complete and the conclusions are drawn.</p>`);
 
-  // Clean Markdown export drops "Page Break" UI label
-  sandbox.EXPORT.toMarkdown();
-  const md = downloads.pop().content;
-  assert.doesNotMatch(md, /Page Break/);
-  assert.match(md, /Growth was 4\.2 mm\./);
+  // Verify initial IEEE headings
+  let initialContent = sandbox.EDITOR.getContent();
+  assert.match(initialContent, /I\. Introduction/);
+  assert.match(initialContent, /V\. Results/);
+  assert.match(initialContent, /VII\. Conclusion/);
+
+  // Switch to APA template via the template select
+  // Find and trigger the change event on templateSelect
+  const templateSelect = dom.elementsById.get('templateSelect');
+  assert.exists(templateSelect, 'templateSelect should exist');
+
+  // Set APA as the selected template
+  templateSelect.value = 'apa';
+  // Trigger change event
+  if (templateSelect._listeners && templateSelect._listeners.change) {
+    templateSelect._listeners.change.forEach(fn => fn({ target: templateSelect }));
+  } else {
+    // Manual dispatch
+    const event = new Event('change');
+    templateSelect.dispatchEvent(event);
+  }
+
+  // Wait for any async processing
+  await new Promise(resolve => setTimeout(resolve, 50));
+
+  // Verify headings changed to APA format
+  let afterSwitch = sandbox.EDITOR.getContent();
+  
+  // APA should have: Abstract, Keywords, Introduction, Literature Review, Method, Results, Discussion, References, Appendix
+  assert.match(afterSwitch, /Abstract/);
+  assert.match(afterSwitch, /Keywords/);
+  assert.match(afterSwitch, /Introduction/);
+  assert.match(afterSwitch, /Literature Review/);
+  assert.match(afterSwitch, /Method/);
+  assert.match(afterSwitch, /Results/);
+  assert.match(afterSwitch, /Discussion/);
+  assert.match(afterSwitch, /References/);
+  assert.match(afterSwitch, /Appendix/);
+
+  // IEEE-specific headings should be gone
+   assert.doesNotMatch(afterSwitch, /I\. Introduction/);
+   assert.doesNotMatch(afterSwitch, /V\. Results/);
+   assert.doesNotMatch(afterSwitch, /VII\. Conclusion/);
+
+  // Content preservation: the research text should still be there
+  assert.match(afterSwitch, /renewable energy storage/);
+  assert.match(afterSwitch, /positive outcomes/);
+
+  // Switch back to IEEE and verify reversibility
+  templateSelect.value = 'ieee';
+  if (templateSelect._listeners && templateSelect._listeners.change) {
+    templateSelect._listeners.change.forEach(fn => fn({ target: templateSelect }));
+  } else {
+    const event = new Event('change');
+    templateSelect.dispatchEvent(event);
+  }
+  await new Promise(resolve => setTimeout(resolve, 50));
+
+  let backToIEEE = sandbox.EDITOR.getContent();
+  assert.match(backToIEEE, /I\. Introduction/);
+  assert.match(backToIEEE, /V\. Results/);
+  assert.match(backToIEEE, /VII\. Conclusion/);
+  assert.match(backToIEEE, /renewable energy storage/);
+
+  showToast('Template switching regression test PASSED', 'success');
 });

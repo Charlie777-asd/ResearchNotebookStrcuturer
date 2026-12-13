@@ -1,0 +1,23 @@
+{
+  "name": "research-notebook-casual-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@casualoffice/docs": "1.4.2",
+    "@citation-js/core": "0.7.21",
+    "@citation-js/plugin-bibtex": "0.7.21",
+    "@citation-js/plugin-csl": "0.7.21",
+    "@citation-js/plugin-ris": "0.7.21",
+    "esbuild": "0.28.2",
+    "katex": "0.17.0",
+    "material-symbols": "0.50.0",
+    "papaparse": "5.5.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-state": "1.4.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

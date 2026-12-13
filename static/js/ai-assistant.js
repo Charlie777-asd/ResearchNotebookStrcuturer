@@ -25,7 +25,7 @@ const AI = (() => {
       const controller = new AbortController();
       activeStream = controller;
 
-      const response = await fetch(endpoint, {
+      const response = await fetch(window.RESEARCH_WORKFLOW?.url(endpoint) || endpoint, {
         method: 'POST',
         headers: buildHeaders(),
         body: JSON.stringify(body),
@@ -211,22 +211,14 @@ const AI = (() => {
 
   // ── Source-Preserving Research Structuring ────────────────────
   async function structureResearch(payload) {
-    const response = await fetch('/api/structure-research', {
-      method: 'POST',
-      headers: buildHeaders(),
-      body: JSON.stringify({
-        mode: payload.mode || 'native',
-        ...payload,
-        session_id: payload.session_id ?? sessionId
-      })
+    return RESEARCH_WORKFLOW.structure({mode: 'auto', ...payload}, (percent, message) => {
+      window.setLoadingProgress?.(percent);
+      if (message) window.setLoadingMsg?.(message);
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Structuring failed: HTTP ${response.status}`);
-    return data;
   }
 
   async function reassembleDocument(payload) {
-    const response = await fetch('/api/assemble-document', {
+    const response = await fetch(window.RESEARCH_WORKFLOW?.url('/api/assemble-document') || '/api/assemble-document', {
       method: 'POST',
       headers: buildHeaders(),
       body: JSON.stringify(payload)
@@ -239,7 +231,7 @@ const AI = (() => {
   // ── Quality Score ─────────────────────────────────────────────
   async function getQualityScore(paperText) {
     try {
-      const response = await fetch('/api/quality-score', {
+      const response = await fetch(window.RESEARCH_WORKFLOW?.url('/api/quality-score') || '/api/quality-score', {
         method: 'POST',
         headers: buildHeaders(),
         body: JSON.stringify({ paper: paperText, session_id: sessionId })
@@ -257,7 +249,7 @@ const AI = (() => {
 
   // ── Structure Analysis ────────────────────────────────────────
   async function analyzeStructure(text) {
-    const response = await fetch('/api/analyze', {
+    const response = await fetch(window.RESEARCH_WORKFLOW?.url('/api/analyze') || '/api/analyze', {
       method: 'POST',
       headers: buildHeaders(),
       body: JSON.stringify({ text, session_id: sessionId })
@@ -272,10 +264,8 @@ const AI = (() => {
 
   function setDocumentContext(text, session = null) {
     documentContext = text;
-    if (session) {
-      sessionId = session.sessionId || null;
-      sessionToken = session.sessionToken || null;
-    }
+    sessionId = session?.sessionId || null;
+    sessionToken = session?.sessionToken || null;
   }
 
   function getCurrentResult() { return currentAiResult; }

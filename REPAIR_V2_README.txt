@@ -1,0 +1,1 @@
+Apply over the latest source (2) snapshot. Back up replaced files first. Run python -m unittest discover -s repair_tests -v. 21 isolated tests passed; server and worker syntax checked. Full browser, BGE, live Windows logging and end-to-end classification not verified. No new dependencies.

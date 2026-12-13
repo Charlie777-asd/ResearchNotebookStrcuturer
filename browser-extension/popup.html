@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>STRUCTURA Companion</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="ext-card">
+    <div class="ext-header">
+      <img class="ext-logo" src="icons/icon48.png" alt="" width="32" height="32">
+      <div>
+        <div class="ext-title">Split View Companion</div>
+        <div class="ext-sub">STRUCTURA</div>
+      </div>
+    </div>
+
+    <div id="extStatusBanner" class="ext-status" role="status">Checking Chrome Split View support…</div>
+
+    <div class="ext-actions">
+      <button id="btnChatGPT" class="ext-btn ext-btn-primary" disabled>ChatGPT</button>
+      <button id="btnGemini" class="ext-btn ext-btn-primary" disabled>Gemini</button>
+      <button id="btnExitSplit" class="ext-btn ext-btn-ghost" hidden>Exit Split View</button>
+    </div>
+
+    <p class="ext-note">
+      Sign in on the provider’s own website and copy or paste only what you choose.
+    </p>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

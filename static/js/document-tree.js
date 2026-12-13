@@ -186,24 +186,11 @@ const TREE = (() => {
     if (nodeEl) nodeEl.classList.add('active');
     activeSection = sectionId;
 
-    const editor = document.getElementById('editorContent');
-    if (!editor) return;
-    const byAttr = editor.querySelector(`[data-section-id="${sectionId}"]`);
-    if (byAttr) {
-      byAttr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (window.CASUAL_DOCS?.isActive()) {
+      window.CASUAL_DOCS.navigate(sectionId, '', label || sectionId.replace(/_/g, ' '));
       return;
     }
-    const headings = editor.querySelectorAll('h1, h2, h3, h4');
-    const targetName = (label || sectionId.replace(/_/g, ' ')).toLowerCase();
-    for (const h of headings) {
-      if (h.textContent.toLowerCase().includes(targetName) ||
-          h.textContent.toLowerCase().includes(sectionId.replace(/_/g, ' '))) {
-        h.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        h.style.background = 'var(--col-highlight)';
-        setTimeout(() => { h.style.background = ''; }, 1800);
-        return;
-      }
-    }
+
   }
 
   function renderDefault() {

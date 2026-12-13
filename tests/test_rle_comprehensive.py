@@ -24,7 +24,7 @@ from samples_library import SAMPLES, get_sample  # noqa: E402
 from templates_library import get_template  # noqa: E402
 from structuring_engine import extract_source_blocks, assemble_structured_document  # noqa: E402
 from research_engine.extraction import extract_pdf, extract_docx, extract_text_format  # noqa: E402
-from research_engine.intelligence.section_classifier import classify_blocks_rle  # noqa: E402
+from research_engine.intelligence.section_classifier import classify_blocks_rle, preview_manuscript_sections  # noqa: E402
 from research_engine.intelligence.model_interface import MODEL_MANAGER  # noqa: E402
 from research_engine.retrieval.chunk_manager import build_source_blocks  # noqa: E402
 from research_engine.retrieval.context_retriever import HybridContextRetriever  # noqa: E402
@@ -190,15 +190,41 @@ class ComprehensiveRLETests(unittest.TestCase):
         self.assertFalse(COMING_SOON_AGENT_SPEC["enabled"])
         self.assertEqual({w["url"] for w in EXTERNAL_WORKSPACES}, {"https://chatgpt.com", "https://gemini.google.com"})
 
-        # ModelManager insufficient-RAM guard + cancel + unload cleanly verified
-        with patch.object(MODEL_MANAGER, "get_memory_info", return_value={"process_rss_mb": 120.0, "system_total_gb": 3.39, "system_available_mb": 85.0}):
-            MODEL_MANAGER.set_qwen_enabled(True)
-            llm, note = MODEL_MANAGER.acquire_qwen()
-            self.assertIsNone(llm)
-            self.assertTrue("Insufficient" in note or "RAM" in note or "unavailable" in note)
-        MODEL_MANAGER.cancel_generation()
-        MODEL_MANAGER.set_qwen_enabled(False, "Restored benchmark default")
-        MODEL_MANAGER.unload_all()
+        capabilities = MODEL_MANAGER.get_capabilities()
+        self.assertTrue(capabilities["semantic_available"])
+        self.assertTrue(capabilities["bge_available"])
+        self.assertFalse(capabilities["qwen_available"])
+        self.assertFalse(capabilities["minilm_available"])
+        self.assertGreaterEqual(len(capabilities["models"]), 1)
+        bge = next((m for m in capabilities["models"] if m["name"] == "BAAI/bge-small-en-v1.5"), None)
+        self.assertIsNotNone(bge)
+        self.assertEqual(bge["embedding_dimension"], 384)
+        self.assertEqual(bge["max_sequence_length"], 512)
+        self.assertEqual(bge["license"], "MIT")
+
+    def test_preview_manuscript_sections_unhashable_roles_fix(self):
+        """preview_manuscript_sections must not crash on list-valued roles (TypeError: unhashable type: 'list').
+
+        Regression test for Engine Structuring HTTP 500 at
+        server.py:1032 -> preview_manuscript_sections() ->
+        section_classifier.py:620 section_index dict key construction.
+        """
+        template = get_template("ieee")
+        paragraphs = [
+            {"id": "live-1", "text": "This study proposes a novel graph neural network approach for connected dominating set computation."},
+            {"id": "live-2", "text": "Graphs model interconnected systems across science and engineering from social networks to biological pathways."},
+            {"id": "live-3", "text": "We evaluated our method on 316 connected graphs with exact brute-force ground truth. The CNN achieves R2 = 0.9744."},
+        ]
+        # This must not raise TypeError: unhashable type: 'list'
+        result = preview_manuscript_sections(paragraphs, template)
+        self.assertIsInstance(result, dict)
+        self.assertIn("assignments", result)
+        self.assertIn("block_map", result)
+        # All returned assignments must reference known paragraph IDs
+        known_ids = {"live-1", "live-2", "live-3"}
+        for bids in result["assignments"].values():
+            for bid in bids:
+                self.assertIn(bid, known_ids)
 
 
 if __name__ == "__main__":

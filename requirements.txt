@@ -5,24 +5,28 @@ python-dotenv==1.2.2
 waitress==3.0.2; sys_platform == "win32"
 gunicorn>=21.2.0; sys_platform != "win32"
 
-# Parsing & Export
+# Parsing & export. Native PDF geometry and Office Math use the existing parsers.
+# No recognition model or model runtime is required. See output/CMDS-verification.md for licenses.
 PyMuPDF==1.28.0
 python-docx==1.2.0
 lxml==6.1.1
 beautifulsoup4==4.15.0
 pillow==12.3.0
 charset-normalizer==3.4.7
+pypdf==7.2.0
+pdfplumber==0.11.11
 
 # Research Language Engine (RLE) Core NLP & Retrieval
-onnxruntime==1.32.0
-tokenizers==0.23.3
 rank-bm25==0.2.2
 rapidfuzz==3.14.7
-spacy==3.8.18
 scikit-learn==1.9.1
 numpy==2.4.6
 scipy==1.17.1
 networkx==3.6.1
-sympy==1.14.0
 psutil==7.2.2
-huggingface_hub==2.5.0
+
+# Semantic intelligence: BAAI/bge-small-en-v1.5 INT8 ONNX (CPU-only).
+# Provisioned at build/setup time via scripts/provision_model.py; no runtime downloads.
+onnxruntime==1.32.0
+onnx==1.23.2
+tokenizers==0.23.3
