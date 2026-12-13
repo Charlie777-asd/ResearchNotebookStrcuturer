@@ -841,7 +841,7 @@ const APP = (() => {
         }
       } else {
         if (dot) dot.className = 'ws-status-dot error';
-        if (text) text.textContent = 'Native Engine Active';
+        if (text) text.textContent = RESEARCH_WORKFLOW.preview ? 'Preview mode' : 'Document processing unavailable';
       }
     } catch {
       if (dot) dot.className = 'ws-status-dot error';

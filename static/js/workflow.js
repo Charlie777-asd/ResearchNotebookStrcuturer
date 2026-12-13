@@ -5,12 +5,36 @@ window.RESEARCH_WORKFLOW = (() => {
   let lastUpload;
   const originalWrites = new Map();
 
+  const backend = document.querySelector('meta[name="research-api-origin"]');
+  const catalog = backend?.dataset?.catalog;
+  const preview = Boolean(catalog && !backend.content);
+
   function url(path) {
-    const origin = document.querySelector('meta[name="research-api-origin"]')?.content;
-    return origin && /^\/api\//.test(path) ? new URL(path, origin).href : path;
+    if (!path.startsWith('/api/')) return path;
+    if (preview) throw new Error('Preview mode. This action requires the STRUCTURA backend.');
+    return backend?.content ? new URL(path, backend.content).href : path;
   }
 
   async function request(path, options = {}) {
+    const read = (options.method || 'GET') === 'GET';
+    const canPreview = catalog && read && ['/api/templates','/api/samples','/api/health'].includes(path);
+    if (!canPreview) return send(path, options);
+    if (!preview) {
+      const timeout = AbortSignal.timeout(8000);
+      const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+      try {
+        const response = await send(path, {...options, signal});
+        if (response.ok && response.headers.get('content-type')?.includes('application/json')) return response;
+      } catch {
+        options.signal?.throwIfAborted();
+      }
+    }
+    if (path === '/api/templates') return fetch(catalog, {signal:options.signal});
+    if (path === '/api/samples') return Response.json({samples:[]});
+    return Response.json({status:'offline'}, {status:503});
+  }
+
+  async function send(path, options) {
     const endpoint = url(path);
     // A lost POST response does not tell us whether an upload or feedback
     // submission succeeded. Only retry safe reads. Status polling has its own budget.
@@ -295,5 +319,5 @@ window.RESEARCH_WORKFLOW = (() => {
     });
   }
 
-  return { access, upload, structure, savedFiles, retryUpload, request, url, cancel, whenAvailable, projectOriginals, addOriginals, readOriginals, removeOriginals, backupLibrary };
+  return { preview, access, upload, structure, savedFiles, retryUpload, request, url, cancel, whenAvailable, projectOriginals, addOriginals, readOriginals, removeOriginals, backupLibrary };
 })();

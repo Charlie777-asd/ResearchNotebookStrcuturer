@@ -1,0 +1,57 @@
+name: Deploy STRUCTURA to GitHub Pages
+
+on:
+  push:
+    branches: [release/structura-v1.0]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/release/structura-v1.0'
+    runs-on: ubuntu-latest
+    env:
+      FRONTEND_BASE_PATH: /${{ github.event.repository.name }}/
+      RESEARCH_API_ORIGIN: ${{ vars.RESEARCH_API_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/casual-docs/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Build editor and static site
+        run: |
+          npm --prefix frontend/casual-docs ci --no-audit --no-fund
+          npm --prefix frontend/casual-docs run build
+          node scripts/build-static.mjs
+      - name: Validate published files
+        run: node --test tests/test_pages_build.mjs
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: web-build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

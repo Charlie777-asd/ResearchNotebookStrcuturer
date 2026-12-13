@@ -759,9 +759,9 @@
     async function loadCatalogs() {
       try {
         const [tRes, sRes, hRes] = await Promise.all([
-          fetch(window.RESEARCH_WORKFLOW?.url('/api/templates') || '/api/templates').then(r => r.json()).catch(() => ({ templates: [] })),
-          fetch(window.RESEARCH_WORKFLOW?.url('/api/samples') || '/api/samples').then(r => r.json()).catch(() => ({ samples: [] })),
-          fetch(window.RESEARCH_WORKFLOW?.url('/api/health') || '/api/health').then(r => r.json()).catch(() => ({ status: 'offline' })),
+          RESEARCH_WORKFLOW.request('/api/templates').then(r => r.json()).catch(() => ({ templates: [] })),
+          RESEARCH_WORKFLOW.request('/api/samples').then(r => r.json()).catch(() => ({ samples: [] })),
+          RESEARCH_WORKFLOW.request('/api/health').then(r => r.json()).catch(() => ({ status: 'offline' })),
         ]);
         gwAllTemplates = tRes.templates || [];
         gwTemplates = gwAllTemplates;
@@ -775,7 +775,7 @@
           if (txt) txt.textContent = 'Local engine ready';
         } else {
           if (dot) dot.classList.add('offline');
-          if (txt) txt.textContent = 'Engine unavailable';
+          if (txt) txt.textContent = RESEARCH_WORKFLOW.preview ? 'Preview mode' : 'Engine unavailable';
         }
 
         renderTemplatesGrid();

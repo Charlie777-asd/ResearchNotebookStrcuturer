@@ -1,4 +1,4 @@
-const root = '/static/pdf-tools';
+const root = new URL('../pdf-tools', import.meta.url).href;
 let library;
 let ocrScript;
 
