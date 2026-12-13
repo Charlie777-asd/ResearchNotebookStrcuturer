@@ -10,8 +10,20 @@ window.RESEARCH_WORKFLOW = (() => {
     return origin && /^\/api\//.test(path) ? new URL(path, origin).href : path;
   }
 
-  function request(path, options) {
-    return fetch(url(path), options);
+  async function request(path, options = {}) {
+    const endpoint = url(path);
+    // A lost POST response does not tell us whether an upload or feedback
+    // submission succeeded. Only retry safe reads. Status polling has its own budget.
+    if ((options.method || 'GET') !== 'GET' || path.endsWith('/status')) return fetch(endpoint, options);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await fetch(endpoint, options);
+        if (attempt === 2 || ![502,503,504].includes(response.status)) return response;
+      } catch (error) {
+        if (attempt === 2 || options.signal?.aborted) throw error;
+      }
+      await delay(2000 * (attempt + 1), options.signal);
+    }
   }
   function open() {
     database ??= new Promise((resolve, reject) => {
@@ -160,7 +172,11 @@ window.RESEARCH_WORKFLOW = (() => {
     try {
       return await attempt();
     } catch (error) {
-      if (error.status !== 429) throw error;
+      if (error.status !== 429) {
+        if ([502,503,504].includes(error.status))
+          throw new Error('The service is starting or temporarily unavailable. Retry shortly.');
+        throw error;
+      }
       progress(undefined, 'Waiting for the parser…');
       await delay(8000, signal);
       return attempt();

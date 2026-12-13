@@ -22,7 +22,7 @@ ENV_PATH = os.path.join(BASE_DIR, ".env")
 ENV_LOADED = False
 try:
     from dotenv import load_dotenv
-    if os.path.exists(ENV_PATH):
+    if os.path.exists(ENV_PATH) and os.getenv("RESEARCH_JOB_WORKER") != "1":
         ENV_LOADED = load_dotenv(ENV_PATH, override=False)
 except ImportError:
     pass
@@ -58,8 +58,8 @@ from research_engine.intelligence.keyword_extractor import extract_keywords
 from research_engine.intelligence.summarizer import extractive_summarize
 from research_engine.preprocessing.language_metadata import extract_document_metadata
 from research_engine.structuring.reference_mapper import analyze_references
-from research_jobs import ParseJobs
-from research_engine.config import PULSE_CONFIG
+from research_jobs import ParseJobs, service_memory_bytes
+from research_engine.config import BGE_ONNX_PATH, BGE_TOKENIZER_PATH
 
 
 # ── Optional Document Parsers ────────────────────────────────────────────────
@@ -91,14 +91,15 @@ from research_engine.experiment_api import experiment_api
 
 app.register_blueprint(experiment_api)
 
-from pulse_api import pulse_api
+from pulse_api import pulse_api, feedback_configured
 
 app.register_blueprint(pulse_api)
 
 # Restrict CORS to configured origins (default: localhost / 127.0.0.1 dev origins)
 _raw_origins = os.environ.get("CORS_ORIGINS", "http://localhost:5050,http://127.0.0.1:5050")
-ALLOWED_ORIGINS = [o.strip() for o in _raw_origins.split(",") if o.strip()]
-CORS(app, resources={r"/api/*": {"origins": ALLOWED_ORIGINS}}, supports_credentials=False)
+ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in _raw_origins.split(",") if o.strip()]
+CORS(app, resources={r"/api/.*": {"origins": [re.compile(re.escape(o)+r"\Z") for o in ALLOWED_ORIGINS]}},
+     supports_credentials=False, expose_headers=["X-Request-Id", "Retry-After"], always_send=False)
 
 
 @app.before_request
@@ -106,11 +107,29 @@ def log_api_start():
     if request.path.startswith("/api/"):
         from flask import g
         begin_request(request, g)
+        if (request.method != "POST" or not request.url_rule or os.getenv("RESEARCH_JOB_WORKER") == "1"
+                or os.getenv("RESEARCH_REQUIRE_JOBS") != "1"):
+            return
+        route = request.url_rule.rule
+        if route in {"/api/upload-multi", "/api/import-document", "/api/import-template", "/api/structure-research"}:
+            return _job_rejected("Use the background job endpoint for this operation.", 409)
+        if route.startswith("/api/export/"):
+            return _supervised_export(route.removeprefix("/api/"))
+        if route.startswith(("/api/jobs/", "/api/events/", "/api/pulse/")) or route == "/api/ai-dock/ask/cancel":
+            return
+        if not PARSE_JOBS.start_foreground():
+            return _job_rejected("Document processing is busy. Retry shortly.", 429)
+        g.foreground = True
+        ceiling = int(os.getenv("RESEARCH_SERVICE_MEMORY_MB", "0")) * 1000000
+        if ceiling and service_memory_bytes() + 64000000 >= ceiling:
+            return _job_rejected("Service memory limit reached. Retry shortly.", 503)
 
 
 @app.teardown_request
 def clear_request_log_context(_error):
     from flask import g
+    if g.pop("foreground", False):
+        PARSE_JOBS.release_foreground()
     end_request(g)
 
 
@@ -119,7 +138,11 @@ def add_security_headers(response):
     from flask import g
     if hasattr(g, "request_id"):
         response.headers.setdefault("X-Request-Id", g.request_id)
-        finish_request(request, response)
+        response.headers["Cache-Control"] = "no-store"
+        if response.status_code in (429, 503):
+            response.headers.setdefault("Retry-After", "8")
+        if os.getenv("RESEARCH_JOB_WORKER") != "1" or not request.path.startswith("/api/export/"):
+            finish_request(request, response)
 
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
@@ -599,26 +622,16 @@ def editor_event():
 @app.route("/api/health", methods=["GET"])
 def health():
     from flask import g
+    semantic = os.path.isfile(BGE_ONNX_PATH) and os.path.isfile(BGE_TOKENIZER_PATH)
+    pulse = feedback_configured()
+    engine = "BAAI/bge-small-en-v1.5 INT8 ONNX (CPU)" if semantic else "Local TF-IDF"
     return jsonify({
-        "status": "ok",
-        "configured": True,
-        "engine": "BAAI/bge-small-en-v1.5 INT8 ONNX (CPU)",
-        "model": "BAAI/bge-small-en-v1.5 INT8 ONNX",
-        "external_ai_required": False,
-        "request_id": getattr(g, "request_id", None),
-        "pulse": dict(PULSE_CONFIG),
-        "capabilities": {
-            "engine": "BAAI/bge-small-en-v1.5 INT8 ONNX (CPU)",
-            "active": True,
-            "session_loaded": False,
-            "embedding_dimension": 384,
-            "max_sequence_length": 512,
-            "cpu_threads": 2,
-            "max_batch_size": 8,
-            "cache_entries": 0,
-            "peak_memory_mb": 157.4,
-        },
+        "status": "ok", "configured": True, "engine": engine, "model": engine,
+        "external_ai_required": False, "request_id": getattr(g, "request_id", None),
         "tesseract_available": is_tesseract_available(),
+        "pulse": {"configured": pulse, "enabled": pulse, "status": "enabled" if pulse else "disabled"},
+        "capabilities": {"engine": engine, "active": semantic, "bge_available": semantic,
+                         "cpu_threads": int(os.getenv("RLE_CPU_THREADS", "2"))},
     })
 
 
@@ -648,7 +661,11 @@ def _stage_files(kind, field):
     job = PARSE_JOBS.reserve(kind)
     if job is None:
         return None, _job_rejected("Job in progress", 429)
-    files = [f for f in request.files.getlist(field) if getattr(f, "filename", "")]
+    try:
+        files = [f for f in request.files.getlist(field) if getattr(f, "filename", "")]
+    except Exception:
+        PARSE_JOBS.abandon(job)
+        raise
     if not files:
         PARSE_JOBS.abandon(job)
         return None, _job_rejected("No files uploaded")
@@ -666,7 +683,8 @@ def _stage_files(kind, field):
         staged = f"source-{index}"
         try:
             with open(job.path / staged, "wb") as handle:
-                size = handle.write(upload.stream.read())
+                upload.save(handle)
+                size = handle.tell()
         except OSError:
             event("job.staging_failed", level=logging.ERROR, exc=True, kind=kind)
             PARSE_JOBS.abandon(job)
@@ -728,22 +746,24 @@ def jobs_status(job_id):
 @app.route("/api/jobs/structure", methods=["POST"])
 def jobs_structure():
     """Start a structure job with a JSON payload (stored verbatim as input.json)."""
-    body = request.get_data(cache=True) or b""
-    if not body:
-        return _job_rejected("No structure payload provided")
-    try:
-        json.loads(body)
-    except ValueError:
-        return _job_rejected("Structure payload must be a JSON object.")
     job = PARSE_JOBS.reserve("structure")
     if job is None:
         return _job_rejected("Job in progress", 429)
     try:
+        body = request.get_data(cache=False)
+        if not isinstance(json.loads(body), dict):
+            raise ValueError()
         (job.path / "input.json").write_bytes(body)
+    except (ValueError, RecursionError):
+        PARSE_JOBS.abandon(job)
+        return _job_rejected("Structure payload must be a JSON object.")
     except OSError:
         event("job.manifest_failed", level=logging.ERROR, exc=True)
         PARSE_JOBS.abandon(job)
         return _job_rejected("Failed to stage structure payload.", 500)
+    except Exception:
+        PARSE_JOBS.abandon(job)
+        raise
     PARSE_JOBS.start(job)
     return _job_accepted(job)
 
@@ -1430,6 +1450,10 @@ def import_document():
         try:
             doc = fitz.open(stream=content_bytes, filetype="pdf")
             pages = len(doc)
+            limit = int(os.environ.get("RESEARCH_MAX_PDF_PAGES", "0"))
+            if limit and pages > limit:
+                doc.close()
+                return jsonify({"error": f"PDF page limit exceeded. Import at most {limit} pages."}), 413
             warnings.append("PDF import preserves text paragraphs and page boundaries; complex multi-column layouts, fonts, and vector tables cannot be reconstructed 1:1.")
             page_texts = []
             for p_idx, page in enumerate(doc, start=1):
@@ -1448,6 +1472,7 @@ def import_document():
                     page_texts.append("\n\n".join(p_chunks))
                     source_pages.append({"page": p_idx, "text": page_texts[-1]})
             plain_text = "\n\n".join(page_texts)
+            doc.close()
         except Exception:
             return jsonify({"error": f"Could not import PDF '{filename}'. The file may be corrupted or encrypted."}), 400
 
@@ -3495,6 +3520,33 @@ def _build_rtf_bytes(title: str, html_body: str, layout_config=None) -> bytes:
             parts.append(r"\page ")
     parts.append("}")
     return "".join(parts).encode("ascii", errors="ignore")
+
+
+def _supervised_export(kind):
+    """Keep synchronous downloads while isolating rendering in the bounded parser."""
+    import shutil
+    from werkzeug.wsgi import wrap_file
+    if not request.is_json:
+        return _job_rejected("Export requires a JSON document.", 415)
+    job = PARSE_JOBS.reserve(kind)
+    if job is None:
+        return _job_rejected("Document processing is busy. Retry shortly.", 429)
+    try:
+        with (job.path / "input.json").open("wb") as output:
+            shutil.copyfileobj(request.stream, output, length=65536)
+        opened = PARSE_JOBS.run_export(job)
+    except Exception:
+        if not job.finished:
+            PARSE_JOBS.abandon(job)
+        raise
+    if opened is None:
+        return _job_rejected(job.error or "Export failed. Retry with a smaller document.",
+                             413 if job.error_code == "resource_limit" else 503)
+    stream, status = opened
+    response = Response(wrap_file(request.environ, stream), status=status,
+                        headers=job.response_headers or {"Content-Type": "application/json"})
+    response.call_on_close(lambda: PARSE_JOBS.expire(job))
+    return response
 
 
 @app.route("/api/export/rtf", methods=["POST"])

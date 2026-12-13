@@ -60,6 +60,7 @@ models/
 node_modules/
 frontend/casual-docs/node_modules/
 web-build/
+.vercel/
 release-verification/
 
 /STRUCTURA-RELEASE-DAY-PACK (1)/

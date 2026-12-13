@@ -812,11 +812,11 @@ const APP = (() => {
   }
 
   // ── Research Language Engine (RLE) Status (Background / Settings Modal) ──
-  async function fetchHealthWithTimeout(timeoutMs = 8000) {
+  async function fetchHealthWithTimeout(timeoutMs = 90000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const r = await fetch(window.RESEARCH_WORKFLOW?.url('/api/health') || '/api/health', { signal: controller.signal });
+      const r = await RESEARCH_WORKFLOW.request('/api/health', { signal: controller.signal });
       const data = await r.json();
       return { ok: r.ok, data };
     } finally {
@@ -829,7 +829,7 @@ const APP = (() => {
     const text = document.getElementById('wsStatusText');
     const details = document.getElementById('rleModelDetails');
     try {
-      const { ok, data } = await fetchHealthWithTimeout(8000);
+      const { ok, data } = await fetchHealthWithTimeout();
       if (ok && data.status === 'ok') {
         const cap = data.capabilities || {};
         if (dot) dot.className = 'ws-status-dot';
@@ -900,7 +900,7 @@ const APP = (() => {
       if (Array.isArray(stored)) customTemplates = stored.filter(item => item?.custom && item.id?.startsWith('custom-') && item.name && item.page && item.typography && item.layout);
     } catch {}
     try {
-      const r = await fetch(window.RESEARCH_WORKFLOW?.url('/api/templates') || '/api/templates', {signal:AbortSignal.timeout(8000)});
+      const r = await RESEARCH_WORKFLOW.request('/api/templates', {signal:AbortSignal.timeout(90000)});
       const data = await r.json();
       templatesCache = [...(data.templates || []), ...customTemplates];
     } catch {

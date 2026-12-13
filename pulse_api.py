@@ -26,9 +26,13 @@ def _settings():
         return url.removeprefix('https://'), key
 
 
+def feedback_configured():
+    return bool(_settings())
+
+
 @pulse_api.get('/config')
 def config():
-    response = jsonify(enabled=bool(_settings()))
+    response = jsonify(enabled=feedback_configured())
     response.headers['Cache-Control'] = 'no-store'
     return response
 

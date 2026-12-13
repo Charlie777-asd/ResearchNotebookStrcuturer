@@ -1,0 +1,20 @@
+# Only the static build inputs belong in a Vercel source upload.
+/*
+!/index.html
+!/workspace.html
+!/vercel.json
+!/static/
+!/frontend/
+!/scripts/
+/scripts/*
+!/scripts/build-static.mjs
+/frontend/*
+!/frontend/casual-docs/
+**/node_modules/
+**/.env*
+**/.git/
+**/__pycache__/
+**/*.log
+**/*.tmp
+**/*.bak
+/static/casual-docs/dist/

@@ -76,6 +76,7 @@ def run_job(folder, kind):
             event("worker.progress_failed", level=logging.WARNING, exc=True)
 
     status = 500
+    headers = {}
     try:
         progress("Loading parser")
         from flask import request
@@ -110,24 +111,29 @@ def run_job(folder, kind):
                 finally:
                     for stream in streams:
                         stream.close()
-            elif kind == "structure":
-                progress("Formatting source blocks")
+            elif kind == "structure" or kind.startswith("export/"):
+                progress("Formatting source blocks" if kind == "structure" else "Rendering export")
                 body = manifest.read_bytes()
                 with app.test_request_context(
-                    "/api/structure-research", method="POST", data=body, content_type="application/json", headers={"X-Request-Id":request_id.get()}
+                    "/api/structure-research" if kind == "structure" else "/api/" + kind, method="POST", data=body, content_type="application/json", headers={"X-Request-Id":request_id.get()}
                 ):
                     response = app.full_dispatch_request()
             else:
                 raise ValueError(f"Unknown job kind '{kind}'")
 
         progress("Preparing result")
-        data = response.get_data()
-        limit = int(os.environ.get("RESEARCH_JOB_RESULT_MB", "10")) * 1024 * 1024
+        response.direct_passthrough = False
+        with response:
+            data = response.get_data()
+        limit = (32 if kind.startswith("export/") else int(os.environ.get("RESEARCH_JOB_RESULT_MB", "10"))) * 1024 * 1024
         if len(data) > limit:
             data = b'{"error":"The extracted document is too large. Split the source to preserve all content."}'
             status = 413
         else:
             status = response.status_code
+            if kind.startswith("export/"):
+                headers = {key: response.headers[key] for key in ("Content-Type", "Content-Disposition")
+                           if key in response.headers}
     except Exception:
         # Never leave the job without terminal files: the supervisor would
         # otherwise poll until its deadline. Log the traceback (stderr is
@@ -135,10 +141,11 @@ def run_job(folder, kind):
         event("worker.failed", level=logging.ERROR, exc=True, since=started)
         data = json.dumps({"error": "Processing failed in the background parser. Retry when ready."}).encode("utf-8")
         status = 500
+        headers = {}
 
     try:
         _atomic_write(path / "result.json", data)
-        write_json(path / "status.json", {"status": status})
+        write_json(path / "status.json", {"status": status, "headers": headers})
     except OSError:
         event("worker.failed", level=logging.ERROR, exc=True, since=started)
         raise
@@ -153,7 +160,7 @@ def serve(parent_pid):
             continue
         try:
             folder, kind, *ids = json.loads(line)
-            if kind not in ("template", "upload", "import", "structure"):
+            if kind not in ("template", "upload", "import", "structure", "export/pdf", "export/docx", "export/rtf"):
                 raise ValueError()
             request_id.set(correlation(ids[0] if ids else None))
         except (ValueError, TypeError):

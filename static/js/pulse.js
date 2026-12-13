@@ -30,7 +30,7 @@
     try {
       const response = await RESEARCH_WORKFLOW.request('/api/pulse/feedback', {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify(payload), signal: AbortSignal.timeout(12000),
+        body: JSON.stringify(payload), signal: AbortSignal.timeout(90000),
       });
       const result = await response.json();
       if (response.status === 201 && result.id) {

@@ -1,5 +1,7 @@
 {
-  "buildCommand": "npm --prefix frontend/casual-docs ci && npm --prefix frontend/casual-docs run build && node scripts/build-static.mjs",
+  "framework": null,
+  "installCommand": "npm --prefix frontend/casual-docs ci --no-audit --no-fund",
+  "buildCommand": "npm --prefix frontend/casual-docs run build && node scripts/build-static.mjs",
   "outputDirectory": "web-build",
   "cleanUrls": true
 }

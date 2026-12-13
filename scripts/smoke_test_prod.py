@@ -7,7 +7,7 @@ import json
 
 def check(url, headers=None):
     req = urllib.request.Request(url, headers=headers or {})
-    with urllib.request.urlopen(req, timeout=25) as resp:
+    with urllib.request.urlopen(req, timeout=90) as resp:
         return resp.status, resp.headers, resp.read()
 
 
@@ -37,6 +37,8 @@ def main():
                 raise
         txt = body_f.decode("utf-8", errors="ignore")
         assert st_f == 200 and "STRUCTURA" in txt, (path, st_f)
+        if frontend != backend:
+            assert f'<meta name="research-api-origin" content="{backend}">' in txt, "Incorrect frontend API origin"
         print(f"[OK] Frontend {path}: HTTP {st_f}, {len(body_f)} bytes")
 
     st_t, _, body_t = check(f"{backend}/api/templates")

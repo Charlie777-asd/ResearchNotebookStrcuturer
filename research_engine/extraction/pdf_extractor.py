@@ -516,9 +516,10 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
                 if _budget < 1:
                     doc.close()
                     return {"ok": False, "error": f"PDF page limit exceeded for '{filename}': no pages remaining in batch budget.", "elements": [], "warnings": []}
-                if getattr(doc, "page_count", 0) > _budget:
+                page_count = doc.page_count
+                if page_count > _budget:
                     doc.close()
-                    return {"ok": False, "error": f"PDF page limit exceeded for '{filename}': {doc.page_count} pages > {_budget} allowed.", "elements": [], "warnings": []}
+                    return {"ok": False, "error": f"PDF page limit exceeded for '{filename}': {page_count} pages > {_budget} allowed.", "elements": [], "warnings": []}
 
         work_budget = None
         _wb_raw = os.environ.get("RESEARCH_PDF_WORK_UNITS")
