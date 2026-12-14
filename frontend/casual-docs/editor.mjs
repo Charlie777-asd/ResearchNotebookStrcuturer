@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { DOMParser as ParseHTML, DOMSerializer, Fragment } from 'prosemirror-model';
 import { NodeSelection, Selection } from 'prosemirror-state';
 import { DocxEditor } from '@casualoffice/docs/react';
+import { Analytics } from '@vercel/analytics/react';
 import '@casualoffice/docs/styles.css';
 import 'material-symbols/outlined.css';
 
@@ -1120,19 +1121,22 @@ function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist
       let error;
       const nextEditor = React.createRef();
       const onError = failure => { error = failure || new Error('The Document Editor could not read the document'); };
-      root.render(React.createElement(OpenBoundary, {key:epoch,onError}, React.createElement(DocxEditor, {
-        ref: nextEditor, documentBuffer: buffer, document: emptyDoc,
-        chrome: 'embedded', documentMode: 'editing', ai: { enabled: false },
-        features: { titleBar: false, menuBar: false, statusBar: false, zoomControl: false, panelRail: false, outline: false, printButton: false },
-        onChange: () => changed(epoch),
-        onError,
-        onSelectionChange: () => {
-          if (active && epoch === revision) {
-            const current = selection();
-            window.APP.showSourceTrace(sources[current.paraId], current.paragraphText);
-          }
-        },
-      })));
+      root.render(React.createElement(React.Fragment, null,
+        React.createElement(OpenBoundary, {key:epoch,onError}, React.createElement(DocxEditor, {
+          ref: nextEditor, documentBuffer: buffer, document: emptyDoc,
+          chrome: 'embedded', documentMode: 'editing', ai: { enabled: false },
+          features: { titleBar: false, menuBar: false, statusBar: false, zoomControl: false, panelRail: false, outline: false, printButton: false },
+          onChange: () => changed(epoch),
+          onError,
+          onSelectionChange: () => {
+            if (active && epoch === revision) {
+              const current = selection();
+              window.APP.showSourceTrace(sources[current.paraId], current.paragraphText);
+            }
+          },
+        })),
+        React.createElement(Analytics)
+      ));
       // The native ref can report layout before the ready event fires.
       for (let attempt = 0; attempt < 300 && epoch === revision; attempt++) {
         signal.throwIfAborted();
