@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
+import sharp from 'sharp';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -692,7 +694,7 @@ test('outline nests actual heading levels without treating bold body text as a h
   assert.match(sandbox.EDITOR.getContent(), /Investigation:<\/strong> Author credit/);
 });
 
-test('editorial shell retains cinematic motion, workflow entry points and workspace controls', () => {
+test('editorial shell retains cinematic motion, workflow entry points and workspace controls', async () => {
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const wsHtml = fs.readFileSync(path.join(ROOT, 'workspace.html'), 'utf8');
   const wsCss = fs.readFileSync(path.join(ROOT, 'static', 'css', 'workspace.css'), 'utf8');
@@ -704,8 +706,18 @@ test('editorial shell retains cinematic motion, workflow entry points and worksp
   // Public illustrations, research desk and guided workflow
   assert.doesNotMatch(indexHtml, /id="videoIntroOverlay"/);
   assert.doesNotMatch(indexHtml, /id="introVideo"/);
-  assert.match(indexHtml, /class="hero-artwork-img" src="\/static\/images\/workflow-research-v2\.webp"/);
-  assert.equal(indexHtml.match(/class="workflow-artwork-img" src="\/static\/images\/hero-research-v2\.webp"/g)?.length, 1);
+  // Match each illustration to its actual dimensions, independent of filename.
+  for (const [role, width, height] of [['hero', 1536, 1024], ['workflow', 1774, 887]]) {
+    const images = [...indexHtml.matchAll(new RegExp('<img class="' + role + '-artwork-img"[^>]*>', 'g'))];
+    assert.equal(images.length, 1);
+    const tag = images[0][0];
+    const src = tag.match(/src="(\/static\/images\/[\w-]+\.webp)"/)?.[1];
+    assert.ok(src);
+    const image = await sharp(path.join(ROOT, src)).metadata();
+    assert.deepEqual([image.width, image.height], [width, height]);
+    assert.ok(tag.includes('width="' + width + '" height="' + height + '"'));
+    if (role === 'hero') assert.ok(indexHtml.includes('rel="preload" as="image" href="' + src + '"'));
+  }
   assert.match(indexHtml, /id="structureModeBtn"/);
   assert.match(indexHtml, /id="importModeBtn"/);
   assert.match(indexHtml, /id="tryExampleBtn"/);
@@ -786,90 +798,60 @@ test('clean output, zoom and page break use the native SDK facade', () => {
   assert.doesNotMatch(sandbox.EDITOR.getCleanHTML(), /data-block-id/);
 });
 
-/** Regression test: template dropdown change updates editor headings, not just metadata */
-test('template selection updates editor headings to match destination template schema', () => {
+test('template changes preserve existing headings and only insert missing ones on request', async () => {
   const { sandbox, dom } = loadFrontendEnv();
+  const select = dom.registerEl('templateSelect', 'select');
+  dom.registerEl('removeWordTemplate', 'button');
+  dom.registerEl('networkState');
+  const preview = dom.registerEl('templateMetaBox');
+  const templates = JSON.parse(execFileSync('python', ['-B', '-c',
+    'import json, templates_library as t; print(json.dumps(t.list_templates()))'], {cwd: ROOT}));
+  Object.assign(sandbox, {
+    URLSearchParams, AbortController, AbortSignal, navigator: {onLine: true},
+    performance: {now: () => 0, getEntriesByType: () => []},
+    RESEARCH_WORKFLOW: {request: async url => Response.json(url === '/api/templates' ? {templates} : {status: 'ok'})},
+  });
+  sandbox.window.addEventListener = () => {};
+  sandbox.window.location = {search: '?mode=blank'};
+  Object.assign(sandbox.VERSIONS, {init() {}, save: async () => true, autosave() {}});
 
-  // Initialize APP module to access template functions
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'static', 'js', 'app.js'), 'utf8'), sandbox);
-  sandbox.onReady();
+  const original = '<h1>Test Paper</h1><h2 data-section-id="introduction">I. Introduction</h2>' +
+    '<p>Renewable energy storage</p><h2 data-section-id="results">V. Results</h2><p>Positive outcomes</p>';
+  let manuscript = original;
+  const applied = [];
+  sandbox.window.CASUAL_DOCS = sandbox.CASUAL_DOCS = {
+    isActive: () => true, retry() {}, pageCount: () => 1,
+    html: () => manuscript, text: () => manuscript.replace(/<[^>]+>/g, ''),
+    load: html => { manuscript = html; },
+    applyLayout: (cfg, typography) => applied.push([cfg.id, cfg.layout.columns, typography]),
+    outline: () => [...manuscript.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map(([,text]) => ({text})),
+    insertHTML(html, mode) { assert.equal(mode, 'append'); manuscript += html; },
+  };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'static/js/app.js'), 'utf8'), sandbox);
+  sandbox.showToast = () => {};
+  const app = sandbox.window.APP;
+  await app.init();
 
-  // Set up a document with content in IEEE template
-  sandbox.EDITOR.setRawHTML(`<h1>Test Paper</h1>
-    <h2 data-section-id="abstract">Abstract</h2>
-    <p>This study presents a novel approach to renewable energy storage.</p>
-    <h2 data-section-id="introduction">I. Introduction</h2>
-    <p>The problem is significant for sustainable development.</p>
-    <h2 data-section-id="methodology">III. Methodology</h2>
-    <p>We used a novel experimental method to test the hypothesis.</p>
-    <h2 data-section-id="results">V. Results</h2>
-    <p>The results show positive outcomes for the proposed method.</p>
-    <h2 data-section-id="conclusion">VII. Conclusion</h2>
-    <p>The work is complete and the conclusions are drawn.</p>`);
-
-  // Verify initial IEEE headings
-  let initialContent = sandbox.EDITOR.getContent();
-  assert.match(initialContent, /I\. Introduction/);
-  assert.match(initialContent, /V\. Results/);
-  assert.match(initialContent, /VII\. Conclusion/);
-
-  // Switch to APA template via the template select
-  // Find and trigger the change event on templateSelect
-  const templateSelect = dom.elementsById.get('templateSelect');
-  assert.exists(templateSelect, 'templateSelect should exist');
-
-  // Set APA as the selected template
-  templateSelect.value = 'apa';
-  // Trigger change event
-  if (templateSelect._listeners && templateSelect._listeners.change) {
-    templateSelect._listeners.change.forEach(fn => fn({ target: templateSelect }));
-  } else {
-    // Manual dispatch
-    const event = new Event('change');
-    templateSelect.dispatchEvent(event);
+  function choose(id) {
+    select.value = id;
+    for (const change of select._listeners.get('change')) change({target: select});
+    assert.equal(app.getActiveTemplateId(), id);
+    assert.ok(preview.textContent.includes(templates.find(t => t.id === id).name));
+    assert.equal(sandbox.EDITOR.getContent(), original);
+  }
+  for (const [id, columns] of [['ieee', 2], ['apa', 1], ['ieee', 2]]) {
+    choose(id);
+    await app.applySelectedTemplateLayout();
+    assert.deepEqual(applied.at(-1), [id, columns, true]);
+    assert.equal(sandbox.EDITOR.getContent(), original);
   }
 
-  // Wait for any async processing
-  await new Promise(resolve => setTimeout(resolve, 50));
-
-  // Verify headings changed to APA format
-  let afterSwitch = sandbox.EDITOR.getContent();
-  
-  // APA should have: Abstract, Keywords, Introduction, Literature Review, Method, Results, Discussion, References, Appendix
-  assert.match(afterSwitch, /Abstract/);
-  assert.match(afterSwitch, /Keywords/);
-  assert.match(afterSwitch, /Introduction/);
-  assert.match(afterSwitch, /Literature Review/);
-  assert.match(afterSwitch, /Method/);
-  assert.match(afterSwitch, /Results/);
-  assert.match(afterSwitch, /Discussion/);
-  assert.match(afterSwitch, /References/);
-  assert.match(afterSwitch, /Appendix/);
-
-  // IEEE-specific headings should be gone
-   assert.doesNotMatch(afterSwitch, /I\. Introduction/);
-   assert.doesNotMatch(afterSwitch, /V\. Results/);
-   assert.doesNotMatch(afterSwitch, /VII\. Conclusion/);
-
-  // Content preservation: the research text should still be there
-  assert.match(afterSwitch, /renewable energy storage/);
-  assert.match(afterSwitch, /positive outcomes/);
-
-  // Switch back to IEEE and verify reversibility
-  templateSelect.value = 'ieee';
-  if (templateSelect._listeners && templateSelect._listeners.change) {
-    templateSelect._listeners.change.forEach(fn => fn({ target: templateSelect }));
-  } else {
-    const event = new Event('change');
-    templateSelect.dispatchEvent(event);
-  }
-  await new Promise(resolve => setTimeout(resolve, 50));
-
-  let backToIEEE = sandbox.EDITOR.getContent();
-  assert.match(backToIEEE, /I\. Introduction/);
-  assert.match(backToIEEE, /V\. Results/);
-  assert.match(backToIEEE, /VII\. Conclusion/);
-  assert.match(backToIEEE, /renewable energy storage/);
-
-  showToast('Template switching regression test PASSED', 'success');
+  choose('apa');
+  assert.equal(applied.length, 3);
+  app.insertSelectedTemplateSkeleton();
+  const missing = ['Abstract', 'Keywords', 'Literature Review', 'Method', 'Discussion', 'References', 'Appendix'];
+  const expected = original + missing.map(label => '<h2>' + label + '</h2>').join('');
+  assert.equal(manuscript, expected);
+  app.insertSelectedTemplateSkeleton();
+  assert.equal(manuscript, expected);
 });
