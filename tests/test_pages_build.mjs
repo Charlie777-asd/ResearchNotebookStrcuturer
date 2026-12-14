@@ -47,6 +47,54 @@ test('static routes, API metadata and local HTML assets',()=>{
   for(const name of files) assert.doesNotMatch(name,/(?:^|\/)(?:\.env|\.git|node_modules|__pycache__|.*\.(?:py|pem|key|log|tmp|bak))($|\/|\.)/);
 });
 
+test('only Vercel loads analytics, with one protected module per page',()=>{
+  const enabled = !pages && process.env.VERCEL === '1' && process.env.VERCEL_ENV !== 'development';
+  assert.equal(files.has('vercel-analytics.js'),enabled);
+  for (const page of [home,workspace]) {
+    assert.doesNotMatch(page,/window\.va\b|\/_vercel\/insights|@vercel\/analytics/);
+    assert.equal(page.split('src="/vercel-analytics.js"').length-1,enabled ? 1 : 0);
+    if (enabled) {
+      assert.match(page,/<head>\s*<meta name="referrer" content="no-referrer">/);
+      assert.match(page,/<script type="module" src="\/vercel-analytics\.js"><\/script>/);
+    }
+  }
+  if (!enabled) return;
+
+  // Execute the actual build with an inert script element. No network requests.
+  const bundle = read('vercel-analytics.js');
+  const paths = JSON.parse(process.env.VERCEL_OBSERVABILITY_CLIENT_CONFIG || '{}').analytics || {};
+  const absolute = value => value && '/' + value.replace(/^\//,'');
+  const host = 'https://example.vercel.app';
+  function visit(url, referrer='') {
+    const scripts = [];
+    const window = {};
+    const document = {referrer,createElement:()=>({dataset:{}}),
+      head:{querySelector:()=>scripts[0],appendChild:script=>scripts.push(script)}};
+    const context = {document,window,URL,location:new URL(url)};
+    runInNewContext(bundle,context);
+    runInNewContext(bundle,context);
+    return {scripts,queue:window.vaq};
+  }
+  for (const path of ['/','/workspace']) {
+    const url = host+path+'?start=project-private&file=sample.pdf#secret';
+    const {scripts,queue} = visit(url);
+    assert.equal(scripts.length,1);
+    assert.equal(scripts[0].src,absolute(paths.scriptSrc) || '/_vercel/insights/script.js');
+    for (const key of ['viewEndpoint','eventEndpoint','sessionEndpoint']) {
+      assert.equal(scripts[0].dataset[key],absolute(paths[key]));
+    }
+    assert.equal(queue.length,1);
+    const [[name,filter]] = queue;
+    assert.equal(name,'beforeSend');
+    const view = filter({type:'pageview',url,payload:{text:'private'}});
+    assert.deepEqual({...view},{type:'pageview',url:host+path});
+    assert.equal(filter({type:'event',url,payload:{name:'sample.pdf'}}),null);
+  }
+  assert.equal(visit(host+'/','https://example.org/private?token=secret').scripts.length,0);
+  assert.equal(visit('https://localhost/workspace').scripts.length,0);
+  assert.equal(visit(host+'/private.pdf').scripts.length,0);
+});
+
 test('editor, module imports, CSS fonts, PDF and OCR worker paths',()=>{
   const editor = 'static/casual-docs/dist/editor.js';
   assert.ok(read(editor).includes(base+'static/js/source-docx-package.mjs'));
