@@ -40,6 +40,13 @@ async function writePage(name, meta) {
   if (pages) page = page.replace(/((?:href|src)=["'])static\//g, '$1' + base + 'static/');
   if (api) page = page.replaceAll('href="/api/', 'href="' + api.origin + '/api/');
   else if (pages) page = page.replace(/href="\/api\/samples\/[^"]*"/g, 'aria-disabled="true"');
+  // Vercel-only Web Analytics.
+  if (process.env.VERCEL === '1' && !pages) {
+    const analytics = '<script>window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments);};</script><script defer src="/_vercel/insights/script.js"></script>';
+    if (!page.includes('/_vercel/insights/script.js')) {
+      page = page.replace('</head>', analytics + '</head>');
+    }
+  }
   await writeFile(new URL(name, output), page);
   if (pages && name === 'workspace.html') {
     // A directory index also serves bookmarks to /workspace/ on a static host.
