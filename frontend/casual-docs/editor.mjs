@@ -151,37 +151,50 @@ function activate(value) {
   host.setAttribute('aria-busy', String(opening));
 }
 
-function positionPages(scale) {
+// A keyboard or browser bar changes height, not the paper scale. Never write
+// layout from the observer that is measuring the editor.
+let observedGallery;
+let fitFrame;
+const widths = new WeakMap();
+const resize = new ResizeObserver(entries => {
+  for (const {target, contentRect} of entries) {
+    if (widths.get(target) === contentRect.width) continue;
+    widths.set(target, contentRect.width);
+    if (!active || !fit || !contentRect.width || fitFrame != null) continue;
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = undefined;
+      positionPages();
+    });
+  }
+});
+resize.observe(host);
+
+function positionPages() {
   const api = editor.current;
-  const pages = api?.getEditorRef()?.getLayout()?.pages;
-  if (!active || !pages?.length || !host.clientWidth) return;
-  const width = Math.max(...pages.map(page => page.size.w));
+  if (!active || !api || !host.clientWidth) return;
   const gallery = host.querySelector('.paged-editor__pages');
   if (gallery !== observedGallery) {
     if (observedGallery) resize.unobserve(observedGallery);
     observedGallery = gallery;
     if (gallery) resize.observe(gallery);
   }
-  const padding = gallery ? getComputedStyle(gallery) : null;
-  const gutter = (parseFloat(padding?.paddingInlineStart) || 0) + (parseFloat(padding?.paddingInlineEnd) || 0);
-  if (fit) scale = Math.min(1, Math.max(0.25, (host.clientWidth - 16) / (width + gutter)));
-  else if (!Number.isFinite(scale)) scale = manualZoom;
-  host.style.setProperty('--casual-page-width', `${width + gutter}px`);
-  host.style.setProperty('--casual-scroll-width', `${(width + gutter) * scale}px`);
-  if (fit && Math.abs(api.getZoom() - scale) > 0.005) api.setZoom(scale);
+  // offsetWidth includes the gallery gutters and excludes the zoom transform.
+  const width = gallery?.offsetWidth;
+  if (!width) return;
+  const scale = fit ? Math.min(1, Math.max(0.25, (host.clientWidth - 16) / width)) : manualZoom;
+  const current = api.getZoom();
+  const zoom = fit && Math.abs(current - scale) <= 0.005 ? current : scale;
+  for (const [name, value] of [['--casual-page-width', width], ['--casual-scroll-width', width * zoom]]) {
+    if (host.style.getPropertyValue(name) !== `${value}px`) host.style.setProperty(name, `${value}px`);
+  }
+  // Commit the transform and its scroll bounds in the same paint.
+  if (current !== zoom) flushSync(() => api.setZoom(zoom));
 }
-
-let observedGallery;
-const resize = new ResizeObserver(() => positionPages());
-resize.observe(host);
 
 function zoom(factor) {
   fit = !Number.isFinite(factor);
-  if (!fit) {
-    manualZoom = factor;
-    editor.current.setZoom(factor);
-  }
-  positionPages(factor);
+  if (!fit) manualZoom = factor;
+  positionPages();
 }
 
 async function documentBytes(forDownload = false) {
@@ -1081,6 +1094,10 @@ let conversion;
 function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist = false } = {}) {
   clearTimeout(timer);
   clearTimeout(saveTimer);
+  cancelAnimationFrame(fitFrame);
+  fitFrame = undefined;
+  if (observedGallery) resize.unobserve(observedGallery);
+  observedGallery = undefined;
   conversion?.abort();
   const epoch = ++revision;
   root.render(null);
@@ -1178,13 +1195,9 @@ function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist
           activate(true);
           setBusy('');
           document.getElementById('statusZoomSelect').value = fit ? 'fit' : String(manualZoom);
-          requestAnimationFrame(() => {
-            if (epoch !== revision || !active) return;
-            if (!fit) editor.current.setZoom(manualZoom);
-            positionPages();
-          });
           if (nativeInput) syncPageSettings();
           if (blank) applyLayout(window.APP.getLayoutConfig());
+          positionPages();
           window.EDITOR.discardStaged();
           window.EDITOR.updateWordCount();
           window.EDITOR.updateOutline();

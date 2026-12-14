@@ -523,6 +523,21 @@ body {
   transform-origin: top left !important;
 }
 
+@media screen and (max-width: 768px), screen and (pointer: coarse) {
+  /* The SDK reserves the scaled height here. Keep the unscaled paper from
+     extending the outer scroller and shifting its restored selection anchor. */
+  #casualDocsHost .docx-editor div:has(> .ep-root.paged-editor) {
+    overflow-y: clip;
+  }
+  .workspace-shell { height: 100%; transition: none; }
+  .ws-top-chrome { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  /* Closed full-screen backdrops otherwise keep their blur and animations. */
+  .workspace-page .modal-backdrop:not(.open),
+  .workspace-page #loadingOverlay:not(.active):not([style*="flex"]) {
+    display: none;
+  }
+}
+
 body:not(:has(.casual-editor-active)) .casual-native-action { display: none !important; }
 .workspace-page [hidden] { display:none !important; }
 .editor-recovery { align-self:center; margin:auto; padding:clamp(1rem, 3vw, 2rem); max-width:min(42rem, 100%); overflow:auto; color:var(--col-text); }
