@@ -4,6 +4,7 @@ import io
 import os
 import time
 import unittest
+from service_case import ServiceCase
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
@@ -30,7 +31,7 @@ def scanned_pdf(count, mixed=False):
         return pdf.tobytes(), pictures
 
 
-class Capacity(unittest.TestCase):
+class Capacity(ServiceCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {
             "RESEARCH_JOB_WORKER":"0", "RESEARCH_REQUIRE_JOBS":"1", "MAX_SESSIONS":"20",
@@ -38,6 +39,7 @@ class Capacity(unittest.TestCase):
             "RESEARCH_SERVICE_MEMORY_MB":"430", "RESEARCH_JOB_MEMORY_MB":"250",
             "RESEARCH_JOB_RESULT_MB":"16", "STRUCTURA_PULSE_ENABLED":"0",
         }))
+        self.enterContext(patch.dict(os.environ, RESEARCH_MAX_QUEUED_JOBS="0"))
         self.jobs = ParseJobs()
         self.enterContext(patch.object(server, "PARSE_JOBS", self.jobs))
         self.enterContext(patch.object(server, "MAX_UPLOAD_FILES", 20))

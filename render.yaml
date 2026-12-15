@@ -34,6 +34,12 @@ services:
         value: "auto"
       - key: MAX_SESSIONS
         value: "20"
+      - key: RESEARCH_MAX_QUEUED_JOBS
+        value: "20"
+      - key: RESEARCH_QUEUE_STORAGE_MB
+        value: "384"
+      - key: RESEARCH_QUEUE_TTL_SECONDS
+        value: "900"
       - key: RESEARCH_JOB_MEMORY_MB
         value: "250"
       - key: RESEARCH_SERVICE_MEMORY_MB

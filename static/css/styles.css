@@ -1432,3 +1432,31 @@ select.input {
   .reveal { opacity: 1 !important; transform: none !important; }
 }
 
+
+/* Shared by the guided workflow and workspace. */
+dialog.section-review {
+  box-sizing: border-box; width: min(94vw, 640px); max-height: 90svh; margin: auto;
+  overflow: auto; overscroll-behavior: contain; padding: clamp(14px, 3vw, 26px);
+  border: 1px solid #c8b68a; border-radius: 16px; background: #faf8f0; color: #244b37;
+  font: 15px/1.5 system-ui, sans-serif; text-align: left;
+}
+.section-review::backdrop { background: rgb(12 35 25 / 48%); }
+.section-review h2 { margin: 0 0 4px; font: bold 1.45rem Georgia, serif; }
+.section-review p { margin: 10px 0; font-size: .9rem; }
+.section-review ol { padding: 0; margin: 10px 0; list-style: none; }
+.section-review li { border-bottom: 1px solid #ded8c8; }
+.section-review li > * { display: flex; align-items: center; min-height: 44px; gap: 10px; }
+.section-review input { width: 18px; height: 18px; flex: none; accent-color: #244b37; }
+.section-review small { margin-left: auto; text-align: right; color: #645321; }
+.section-review footer, .section-review > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.section-review button { flex: auto; padding: 8px; min-height: 44px; background: transparent; color: inherit; border: 1px solid #b6aa89; border-radius: 8px; cursor: pointer; }
+.section-review button.primary { background: #244b37; color: #fff; }
+.section-review :is(button,input):focus-visible { outline: 3px solid #9b7027; outline-offset: 1px; }
+
+.queue-notice {
+  position: fixed; inset: auto 12px max(12px, env(safe-area-inset-bottom)) 12px; z-index: 100100;
+  max-width: 520px; margin: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  border: 1px solid #b6aa89; border-radius: 12px; padding: 12px; background: #faf8f0; color: #244b37;
+}
+.queue-notice span { flex: 1 1 220px; font-size: 14px; }
+.queue-notice button { min-height: 44px; padding: 8px; border: 1px solid currentColor; color: inherit; border-radius: 6px; background: transparent; cursor: pointer; }

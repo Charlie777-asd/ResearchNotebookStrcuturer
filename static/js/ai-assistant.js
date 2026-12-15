@@ -25,7 +25,7 @@ const AI = (() => {
       const controller = new AbortController();
       activeStream = controller;
 
-      const response = await fetch(window.RESEARCH_WORKFLOW?.url(endpoint) || endpoint, {
+      const response = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)(endpoint, {
         method: 'POST',
         headers: buildHeaders(),
         body: JSON.stringify(body),
@@ -218,7 +218,7 @@ const AI = (() => {
   }
 
   async function reassembleDocument(payload) {
-    const response = await fetch(window.RESEARCH_WORKFLOW?.url('/api/assemble-document') || '/api/assemble-document', {
+    const response = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/assemble-document', {
       method: 'POST',
       headers: buildHeaders(),
       body: JSON.stringify(payload)
@@ -231,7 +231,7 @@ const AI = (() => {
   // ── Quality Score ─────────────────────────────────────────────
   async function getQualityScore(paperText) {
     try {
-      const response = await fetch(window.RESEARCH_WORKFLOW?.url('/api/quality-score') || '/api/quality-score', {
+      const response = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/quality-score', {
         method: 'POST',
         headers: buildHeaders(),
         body: JSON.stringify({ paper: paperText, session_id: sessionId })
@@ -249,7 +249,7 @@ const AI = (() => {
 
   // ── Structure Analysis ────────────────────────────────────────
   async function analyzeStructure(text) {
-    const response = await fetch(window.RESEARCH_WORKFLOW?.url('/api/analyze') || '/api/analyze', {
+    const response = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/analyze', {
       method: 'POST',
       headers: buildHeaders(),
       body: JSON.stringify({ text, session_id: sessionId })

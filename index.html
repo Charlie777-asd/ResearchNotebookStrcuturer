@@ -1235,16 +1235,16 @@
       return true;
     }
 
+    function canonicalSource() {
+      return gwSourceFiles.flatMap((source,index)=>source.blocks.map(block=>({...block,source_index:index+1})))
+        .map((b,position)=>({...b,id:'B'+(position+1),position})).filter(hasSourceContent);
+    }
+
     async function runStep4Structuring(mode = 'auto') {
       const title = document.getElementById('gwDocTitleInput')?.value?.trim() || '';
-      gwStructuredResult = await RESEARCH_WORKFLOW.structure({
-        mode,
-        template_id: gwSelectedTemplate,
-        title,
-        blocks: gwSourceFiles.flatMap((source, index) => source.blocks.map(block => ({ ...block, source_index: index + 1 })))
-          .map((b, position) => ({ ...b, id: `B${position + 1}`, position }))
-          .filter(hasSourceContent),
-      }, (percent, message) => {
+      const payload = RESEARCH_WORKFLOW.sourceDraft(gwSelectedTemplate, canonicalSource(), title);
+      if (mode !== 'auto') payload.mode = mode;
+      gwStructuredResult = await RESEARCH_WORKFLOW.structure(payload, (percent, message) => {
         setWorkflowProgress(message || 'Preparing draft…', percent);
       });
     }
@@ -1267,7 +1267,7 @@
 
       const coverageEl = document.getElementById('gwCoverageStrip');
       if (coverageEl) {
-        const assignedSections = sections.filter(s => (res.assignments?.[s.id] || []).length > 0).length;
+        const assignedSections = RESEARCH_WORKFLOW.sectionCoverage(res).filter(s=>s.detected).length;
         const totalPassages = (res.blocks || []).length;
         coverageEl.innerHTML = `
           <span class="gw-coverage-stat"><strong>${assignedSections}</strong> / ${sections.length} template sections populated</span>
@@ -1278,7 +1278,7 @@
 
       const missingBanner = document.getElementById('gwMissingBanner');
       if (missingBanner) {
-        const reqMissing = (res.missing_sections || []).filter(m => m.required);
+        const reqMissing = RESEARCH_WORKFLOW.sectionCoverage(res).filter(m => m.required && !m.detected);
         if (reqMissing.length) {
           missingBanner.classList.remove('hidden');
           missingBanner.innerHTML = `<strong>Template checks:</strong> ${reqMissing.map(m => escapeHtml(m.label)).join(', ')}`;
@@ -1392,10 +1392,10 @@
           }
           if (pasted && pasted !== oldPaste?.paste) {
             setWorkflowProgress('Extracting pasted notes…');
-            const r = await fetch(window.RESEARCH_WORKFLOW?.url('/api/extract-blocks') || '/api/extract-blocks', {
+            const r = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/extract-blocks', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              signal: AbortSignal.timeout(90000), body: JSON.stringify({ text: pasted }),
+              body: JSON.stringify({ text: pasted }),
             });
             const data = await r.json();
             if (!r.ok) throw new Error(data.error || 'Extraction failed');
@@ -1435,8 +1435,8 @@
             && !window.confirm('Open a new editor draft? You can still resume your saved edits.')) return;
           setWorkflowProgress('Preparing the editor…');
           if (gwStructuredResult?._needsReassemble) {
-            const r = await fetch(window.RESEARCH_WORKFLOW?.url('/api/assemble-document') || '/api/assemble-document', {
-              method: 'POST', signal: AbortSignal.timeout(110000),
+            const r = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/assemble-document', {
+              method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 template_id: gwStructuredResult.template_id,
@@ -1452,12 +1452,13 @@
             updated.latency_ms = gwStructuredResult.latency_ms;
             gwStructuredResult = updated;
           }
+          setWorkflowProgress();
+          const choices = await RESEARCH_WORKFLOW.reviewSections(gwStructuredResult);
+          if (choices === null) return;
+          const pending = {...RESEARCH_WORKFLOW.applySectionChoices(gwStructuredResult, choices),
+            canonical_blocks:canonicalSource(), canonical_title:document.getElementById('gwDocTitleInput')?.value?.trim() || ''};
           await saveWorkflow();
-          if (window.RESEARCH_WORKFLOW) {
-            await RESEARCH_WORKFLOW.access('pending', gwStructuredResult);
-          } else {
-            sessionStorage.setItem('researchai_pending_structured', JSON.stringify(gwStructuredResult));
-          }
+          await RESEARCH_WORKFLOW.access('pending',pending);
           window.location.href = '/workspace?mode=structured';
           return;
         }

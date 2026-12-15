@@ -286,12 +286,12 @@ const AI_DOCK = (() => {
 
     _setStreamingState(true);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(new Error('Search timed out. Try again.')), 30000);
+    const timeout = setTimeout(() => controller.abort(new Error('Search timed out. Try again.')), 1260000);
     activeAbortController = controller;
 
     try {
       const st = window.APP?.getWorkspaceState?.() || {};
-      const resp = await fetch(window.RESEARCH_WORKFLOW?.url('/api/ai-dock/ask') || '/api/ai-dock/ask', {
+      const resp = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/ai-dock/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -339,9 +339,9 @@ const AI_DOCK = (() => {
     if (btn) { btn.disabled = true; btn.textContent = 'Analyzing…'; }
     try {
       const st = window.APP?.getWorkspaceState?.() || {};
-      const resp = await fetch(window.RESEARCH_WORKFLOW?.url('/api/ai-dock/plan') || '/api/ai-dock/plan', {
+      const resp = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/ai-dock/plan', {
         method: 'POST',
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(1260000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           template_id: st.templateId?.startsWith('custom-') ? 'general' : st.templateId || 'general',

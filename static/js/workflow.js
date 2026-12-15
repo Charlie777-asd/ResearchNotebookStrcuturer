@@ -137,11 +137,12 @@ window.RESEARCH_WORKFLOW = (() => {
     return write;
   }
 
-  function transfer(path, form, progress, signal) {
+  function transfer(path, form, progress, signal, key) {
     return new Promise((resolve, reject) => {
       signal.throwIfAborted();
       const request = new XMLHttpRequest();
       request.open('POST', url(path));
+      if (key) request.setRequestHeader('X-Submission-Id', key);
       request.responseType = 'json';
       request.upload.onprogress = event => {
         if (event.lengthComputable) progress(100 * event.loaded / event.total);
@@ -214,7 +215,26 @@ window.RESEARCH_WORKFLOW = (() => {
     }
   }
 
-  async function result(job, progress, operation) {
+  function waitingNotice(operation, message) {
+    if (!document.body || Array.from(document.querySelectorAll('[data-cancel-research]'))
+        .some(button=>button.getClientRects().length)) return;
+    if (!operation.notice) {
+      const notice = document.createElement('aside');
+      notice.className = 'queue-notice';
+      const status = document.createElement('span');
+      status.setAttribute('role','status');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Cancel processing';
+      button.onclick = cancel;
+      notice.append(status,button);
+      document.body.append(notice);
+      operation.notice = notice;
+    }
+    operation.notice.firstChild.textContent = message;
+  }
+
+  async function result(job, progress, operation, raw = false) {
     if (typeof job?.id !== 'string' || !job.id || typeof job.token !== 'string' || !job.token) {
       throw new Error('The parser did not return a job ID. Retry from the saved source.');
     }
@@ -226,7 +246,7 @@ window.RESEARCH_WORKFLOW = (() => {
     const get = (segment, timeout) => request(path + segment, {
       headers, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
     }).then(responseJSON);
-    const deadline = Date.now() + 360000;
+    const deadline = Date.now() + 1260000;
     while (Date.now() < deadline) {
       let state;
       try {
@@ -239,14 +259,27 @@ window.RESEARCH_WORKFLOW = (() => {
         await delay(1800 * failures, signal);
         continue;
       }
+      if (state.state === "queued") {
+        const wait = state.eta_seconds > 0 ? 'Estimated wait ~' + state.eta_seconds + ' s' : 'Estimating wait…';
+        const label = 'Queue position ' + state.queue_position + ' · ' + state.requests_ahead + ' ahead · ' + wait;
+        progress(undefined, label);
+        waitingNotice(operation, label);
+        await delay(3000, signal);
+        continue;
+      }
+      if (operation.notice) operation.notice.firstChild.textContent = 'Processing…';
       const { page, pages, stage, filename } = state.progress || {};
       const hasPageProgress = Number.isInteger(pages) && pages > 0 && Number.isInteger(page) && page >= 0 && page <= pages;
       progress(hasPageProgress ? 100 * page / pages : undefined,
         hasPageProgress ? `${filename || stage || "PDF"} · page ${page} of ${pages}` : stage || 'Processing…');
-      if (state.state === 'ready') return get('/result', 45000);
-      if (state.state === 'cancelled' || state.state === 'failed') throw new Error(state.error || 'Processing stopped.');
+      if (state.state === 'ready') {
+        if (raw) return request(path + '/result', { headers, cache: 'no-store',
+          signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]) });
+        return get('/result', 45000);
+      }
+      if (state.state === 'cancelled' || state.state === 'failed') throw Object.assign(new Error(state.error || 'Processing stopped.'), {terminal:true});
       if (state.state !== 'starting' && state.state !== 'running') throw new Error('The parser returned an invalid job status. Retry from the saved source.');
-      await delay(1350, signal);
+      await delay(state.elapsed_ms < 1000 ? 350 : 1350, signal);
     }
     throw new Error('The job is taking too long. Your file is still available to retry.');
   }
@@ -260,6 +293,7 @@ window.RESEARCH_WORKFLOW = (() => {
     try {
       return await run(operation, operation.controller.signal);
     } finally {
+      operation.notice?.remove();
       activeOperation = null;
       buttons.forEach(button => { button.hidden = true; });
     }
@@ -278,43 +312,85 @@ window.RESEARCH_WORKFLOW = (() => {
     }
   }
 
+  // A tab stores opaque receipts only. The random submission secret is independent
+  // of the document hash, so another user with identical input cannot claim a job.
+  const receipts = new Map();
+  function receipt(slot, value) {
+    try {
+      if (value === undefined) return JSON.parse(sessionStorage.getItem(slot)) || receipts.get(slot);
+      if (value) sessionStorage.setItem(slot, JSON.stringify(value));
+      else sessionStorage.removeItem(slot);
+    } catch { /* Private browsing may block storage. */ }
+    if (value !== undefined) value ? receipts.set(slot,value) : receipts.delete(slot);
+    return receipts.get(slot);
+  }
+
+  async function submit(kind, signature, operation, progress, post, raw = false) {
+    const slot = 'structura-job-' + (backend?.content || '') + ':' + kind;
+    const signal = operation.controller.signal;
+    const previous = receipt(slot);
+    const resume = signature && previous?.signature === signature;
+    const record = resume ? previous : { signature, key: window.crypto?.randomUUID?.().replaceAll('-', '') };
+    receipt(slot, record);
+    try {
+      if (!record.job) {
+        const payload = await whenAvailable(() => post(record.key), progress, signal);
+        if (raw && payload.status !== 202) {
+          if (![502,503,504].includes(payload.status)) receipt(slot,null);
+          return payload;
+        }
+        record.job = raw ? await responseJSON(payload) : payload;
+        receipt(slot,record);
+      }
+      const data = await result(record.job, progress, operation, raw);
+      receipt(slot,null);
+      return data;
+    } catch (error) {
+      if (signal.aborted || error.terminal || [400,404,408,413,422].includes(error.status)) receipt(slot,null);
+      if (error.status === 404) throw new Error('The job expired or the service restarted. Retry from your saved source.');
+      throw error;
+    }
+  }
+
+  async function fingerprint(body) {
+    if (!window.crypto?.subtle) return null;
+    const bytes = new TextEncoder().encode(body);
+    const hash = await window.crypto.subtle.digest('SHA-256',bytes);
+    return Array.from(new Uint8Array(hash), n=>n.toString(16).padStart(2,'0')).join('');
+  }
+
+  // Older backends and local Flask return an immediate response. The supervised
+  // service returns a private ticket so a waiter never occupies a Gunicorn thread.
+  function processRequest(path, options, progress = () => {}) {
+    return runOperation(async (operation, signal) => {
+      const abort = () => { if (activeOperation === operation) void cancel(); };
+      options.signal?.throwIfAborted();
+      options.signal?.addEventListener('abort',abort,{once:true});
+      try {
+        return await submit(path, await fingerprint(options.body), operation, progress, async key => {
+          const response = await request(path,{...options,
+            headers:{...options.headers, Prefer:'respond-async', ...(key && {'X-Submission-Id':key})},
+            signal:AbortSignal.any([signal,AbortSignal.timeout(120000)])});
+          if (response.status === 429) return responseJSON(response);
+          return response;
+        },true);
+      } finally { options.signal?.removeEventListener('abort',abort); }
+    });
+  }
+
   async function upload(path, form, progress = () => {}, { retry = false } = {}) {
     return runOperation(async (operation, signal) => {
       const kind = path.endsWith('/import-document') ? 'import' : path.endsWith('/import-template') ? 'template' : 'upload';
       const files = Array.from(form.values());
       if (files.length > 20 || files.reduce((n,f)=>n+f.size,0) > 50 * 1024**2)
         throw new Error('Choose up to 20 files totaling 50 MiB per upload.');
-      lastUpload = { path, kind, files };
+      const previous = retry && (lastUpload || await access('last-upload').catch(() => null));
+      const signature = previous?.kind === kind ? previous.signature : window.crypto?.randomUUID?.();
+      lastUpload = { path, kind, files, signature };
       try { await access('last-upload', lastUpload); }
       catch { window.showToast?.('Browser storage is full or unavailable. Keep this tab open to retry.', 'warning'); }
-      if (retry) {
-        const pending = await access('last-job').catch(() => null);
-        if (pending?.job && pending.kind === kind) {
-          try {
-            const resumed = await result(pending.job, progress, operation);
-            await access('last-job', null).catch(() => {});
-            return resumed;
-          } catch (error) {
-            signal.throwIfAborted();
-            if (error.status !== 404 && !/cancelled|timed out|memory limit|processing failed/i.test(error.message)) throw error;
-          }
-        }
-      }
-      await access('last-job', { kind }).catch(() => {});
-      const job = await whenAvailable(() => transfer('/api/jobs/' + kind, form, progress, signal), progress, signal);
-      operation.job = job;
-      await access('last-job', { job, kind }).catch(() => {});
-      let parsed;
-      try {
-        parsed = await result(job, progress, operation);
-      } catch (error) {
-        // A deterministic rejection cannot be fixed by fetching the same result.
-        if (error.status === 400 || error.status === 413 || error.status === 422)
-          await access('last-job', null).catch(() => {});
-        throw error;
-      }
-      await access('last-job', null).catch(() => {});
-      return parsed;
+      return submit(kind,signature,operation,progress,
+        key=>transfer('/api/jobs/' + kind,form,progress,signal,key));
     });
   }
 
@@ -329,11 +405,12 @@ window.RESEARCH_WORKFLOW = (() => {
 
   async function structure(payload, progress = () => {}) {
     return runOperation(async (operation, signal) => {
-      const job = await whenAvailable(() => request('/api/jobs/structure', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({...payload, reuse_input_images:true}), signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
-      }).then(responseJSON), progress, signal);
-      const draft = await result(job, progress, operation);
+      const body = JSON.stringify({...payload, reuse_input_images:true});
+      const draft = await submit('structure',await fingerprint(body),operation,progress,key =>
+        request('/api/jobs/structure', {
+          method:'POST', headers:{'Content-Type':'application/json', ...(key && {'X-Submission-Id':key})},
+          body, signal:AbortSignal.any([signal,AbortSignal.timeout(120000)]),
+        }).then(responseJSON));
       for (const block of draft.blocks || []) {
         if (!Number.isInteger(block.input_image_index)) continue;
         const input = payload.blocks?.[block.input_image_index];
@@ -346,5 +423,119 @@ window.RESEARCH_WORKFLOW = (() => {
     });
   }
 
-  return { preview, access, upload, structure, savedFiles, retryUpload, request, url, cancel, whenAvailable, projectOriginals, addOriginals, readOriginals, removeOriginals, backupLibrary };
+  function sourceDraft(template_id, blocks, title = '') {
+    // Preserve the native manuscript in the general import flow. Explicit
+    // academic targets always classify the original blocks in target order.
+    return {mode:template_id === 'general' && blocks.every(b=>/\.docx$/i.test(b.filename || b.source_file))
+      ? 'auto' : 'native', template_id, blocks, title};
+  }
+
+  function sectionCoverage(result) {
+    const byId = new Map((result.blocks || []).map(b=>[b.id,b]));
+    const normalize = s => String(s || '').trim().toLowerCase()
+      .replace(/^(?:chapter\s+\d+[:.]?\s+|(?:[ivxlcdm]+|\d+(?:\.\d+)*)[.)]\s+)/i,'').replace(/[:.\s]+$/g,'');
+    return (result.template?.sections || []).map(section => {
+      const detected = (result.assignments?.[section.id] || []).some(id => {
+        const b = byId.get(id) || result.block_map?.[id];
+        if (!b || b.is_heading_only || b.source_only || b.generated || b.status === 'duplicate' ||
+            /^(heading|section_heading|document_title|placeholder)$/.test(b.content_type)) return false;
+        const text = normalize(b.text);
+        return !!(b.image_data || b.formula || b.table_cells?.flat().some(cell=>normalize(typeof cell === 'object' ? cell?.text : cell)) ||
+          (text && text !== normalize(section.label) && !text.startsWith('[missing:')));
+      });
+      return {...section,detected};
+    });
+  }
+
+  function reviewSections(result) {
+    const sections = sectionCoverage(result);
+    if (!sections.length) return Promise.resolve([]);
+    return new Promise(resolve => {
+      const missing = sections.filter(s=>!s.detected);
+      const count = sections.length - missing.length;
+      const dialog = document.createElement('dialog');
+      dialog.className = 'section-review';
+      dialog.setAttribute('aria-labelledby','section-review-title');
+      const add = (tag,text,parent=dialog) => {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        parent.append(el);
+        return el;
+      };
+      const heading = add('h2','Template Section Review');
+      heading.id = 'section-review-title';
+      heading.tabIndex = -1;
+      add('strong',result.template.name);
+      add('p',Math.round(100*count/sections.length) + '% section coverage · ' + sections.length +
+        ' total · ' + count + ' detected · ' + missing.length + ' missing · ' +
+        sections.filter(s=>!s.required).length + ' optional');
+      const choices = [];
+      const button = (label,fn,group) => {
+        const b = add('button',label,group);
+        b.type = 'button';
+        b.onclick = fn;
+        return b;
+      };
+      const toggle = add('div','');
+      const list = add('ol','');
+      for (const section of sections) {
+        const row = add('li','',list);
+        const label = add(section.detected ? 'div' : 'label','',row);
+        if (!section.detected) {
+          const input = add('input','',label);
+          input.type = 'checkbox';
+          input.checked = !!section.required && !result.native_docx_source;
+          choices.push([section.id,input]);
+        }
+        add('span',section.label,label);
+        add('small',(section.detected ? 'Detected' : 'Missing') + (section.required ? '' : ' · Optional'),label);
+      }
+      if (choices.length) {
+        button('Select all missing',()=>choices.forEach(([,input])=>input.checked=true),toggle);
+        button('Deselect all missing',()=>choices.forEach(([,input])=>input.checked=false),toggle);
+        add('p','Insert selected missing headings with empty, editable paragraphs.' +
+          (result.native_docx_source ? ' Inserting headings rebuilds the Word layout. Continue without them to keep the original package.' : ''));
+      }
+      const actions = add('footer','');
+      const finish = value => { dialog.close(); dialog.remove(); resolve(value); };
+      button('Back',()=>finish(null),actions);
+      if (choices.length) button('Continue without missing headings',()=>finish([]),actions);
+      button('Continue to Editor',()=>finish(choices.filter(([,c])=>c.checked).map(([id])=>id)),actions).className = 'primary';
+      dialog.addEventListener('cancel',event=>{event.preventDefault();finish(null);});
+      document.body.append(dialog);
+      dialog.showModal();
+      heading.focus();
+    });
+  }
+
+  function applySectionChoices(result, selected) {
+    const doc = new DOMParser().parseFromString(result.assembled_html || '', 'text/html');
+    const sections = sectionCoverage(result);
+    const headings = new Map();
+    doc.querySelectorAll('[data-missing-section]').forEach(node=>node.remove());
+    doc.querySelectorAll('h2[data-section-id]:not([data-block-id])').forEach(node=>{
+      const id = node.dataset.sectionId;
+      if (sections.some(s=>s.id===id && !s.detected)) node.remove();
+      else if (!headings.has(id)) headings.set(id,node);
+    });
+    let next = doc.querySelector('[data-section-id="publication_metadata"],[data-unassigned-section]');
+    for (const section of [...sections].reverse()) {
+      if (section.detected) {
+        next = headings.get(section.id) || next;
+        continue;
+      }
+      if (!selected.includes(section.id)) continue;
+      const heading = doc.createElement('h2');
+      heading.dataset.sectionId = section.id;
+      heading.textContent = section.label;
+      const paragraph = doc.createElement('p');
+      paragraph.append(doc.createElement('br'));
+      if (next) next.before(heading,paragraph);
+      else doc.body.append(heading,paragraph);
+      next = heading;
+    }
+    return {...result,missing_sections:sections.filter(s=>!s.detected),assembled_html:doc.body.innerHTML,
+      native_docx_source:selected.length ? undefined : result.native_docx_source};
+  }
+  return { processRequest, sourceDraft, sectionCoverage, reviewSections, applySectionChoices, preview, access, upload, structure, savedFiles, retryUpload, request, url, cancel, whenAvailable, projectOriginals, addOriginals, readOriginals, removeOriginals, backupLibrary };
 })();

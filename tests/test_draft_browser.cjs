@@ -2,14 +2,15 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {chromium} = require('playwright');
-const origin = 'http://127.0.0.1:5050/';
-const output = 'release-verification/structura';
+const origin = 'http://127.0.0.1:' + Number(process.env.QA_PORT || 5050) + '/';
+const output = process.env.QA_OUTPUT || 'release-verification/structura';
 fs.mkdirSync(output, {recursive:true});
 const report = {origin,errors:[],checks:[]};
 const pass = text => { report.checks.push(text); console.log('PASS', text); };
 
 async function newPage(browser) {
   const page = await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
+  await page.route('**/*',route=>route.request().url().startsWith(origin) ? route.continue() : route.abort());
   page.on('pageerror', error => {report.errors.push(error.message);console.error(error);});
   page.setDefaultTimeout(30000);
   await page.goto(origin+'?view=dashboard');
@@ -119,6 +120,7 @@ async function smoke(browser) {
   await page.waitForSelector('#guidedWorkflowModal .write-ready',{timeout:120000});
   console.log('Preparation', await page.locator('#gwActiveEngineBadge').textContent());
   await page.click('#gwNextBtn');
+  await page.getByRole('button',{name:'Continue to Editor'}).click();
   await page.waitForFunction(()=>window.CASUAL_DOCS?.isActive(),null,{timeout:90000});
   assert.equal(await page.locator('#feedbackFloat, #hero, #dashboard').count(),0);
   await page.waitForFunction(()=>document.querySelector('#autosaveStatus')?.dataset.state!=='saving');
@@ -166,7 +168,7 @@ async function smoke(browser) {
 }
 
 (async()=>{
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath:process.env.QA_CHROME});
   try {
     for (const test of [migration,retention,smoke]) {
       try { await test(browser); }

@@ -1064,9 +1064,9 @@ async function bridge(content, signal) {
       layout_config: window.APP.getLayoutConfig(),
   });
   async function convert() {
-    const response = await fetch(workflow?.url('/api/export/docx') || '/api/export/docx', {
+    const response = await (workflow?.processRequest || fetch)('/api/export/docx', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal, body,
-    });
+    }, (_,message)=>{ if (message) setBusy(message); });
     if (!response.ok) {
       const message = response.status === 413
         ? 'The Word conversion reached its size or memory limit. Reduce large images and retry from your saved source.'
@@ -1077,7 +1077,7 @@ async function bridge(content, signal) {
     }
     return response.json();
   }
-  const result = workflow ? await workflow.whenAvailable(convert, undefined, signal) : await convert();
+  const result = await convert();
   if (typeof result?.docx !== 'string' || !result.docx || result.docx.length > 45 * 1024 * 1024) {
     throw new Error('The server did not return a usable Word package.');
   }
@@ -1094,6 +1094,7 @@ class OpenBoundary extends React.Component {
 }
 
 let conversion;
+let finishOpen;
 function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist = false } = {}) {
   clearTimeout(timer);
   clearTimeout(saveTimer);
@@ -1102,6 +1103,13 @@ function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist
   if (observedGallery) resize.unobserve(observedGallery);
   observedGallery = undefined;
   conversion?.abort();
+  finishOpen?.(false);
+  let complete;
+  const done = new Promise(resolve=>{ complete = resolve; });
+  finishOpen = complete;
+  host.style.removeProperty('--casual-page-width');
+  host.style.removeProperty('--casual-scroll-width');
+  host.scrollTop = host.scrollLeft = 0;
   const epoch = ++revision;
   root.render(null);
   editor = { current: null };
@@ -1122,7 +1130,7 @@ function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist
   const controller = conversion;
   const { signal } = controller;
   timer = setTimeout(async () => {
-    const deadline = setTimeout(() => controller.abort(new Error('Document opening timed out')), 90000);
+    const deadline = setTimeout(() => controller.abort(new Error('Document opening timed out')), 1350000);
     const interrupted = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), {once:true}));
     interrupted.catch(() => {});
     try {
@@ -1135,6 +1143,12 @@ function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist
       const buffer = payload.docx && await Promise.race([validateSourceDocx(payload.docx), interrupted]);
       if (epoch !== revision) return;
       const emptyDoc = blank ? (await import('@casualoffice/docs/core')).createEmptyDocument() : undefined;
+      if (epoch !== revision) return;
+      // Mount the new paginated view only after its typeface and source
+      // images are ready. The new epoch owns all measurements and breaks.
+      const font = window.APP.getLayoutConfig()?.typography?.docx_font;
+      if (font && document.fonts) await Promise.race([document.fonts.load('12pt ' + JSON.stringify(font)).catch(()=>[]),interrupted]);
+      if (document.fonts) await Promise.race([document.fonts.ready,interrupted]);
       if (epoch !== revision) return;
       sources = payload.sources || {};
       let error;
@@ -1171,6 +1185,11 @@ function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist
             }
             throw new Error('Document Editor opened without the source content.');
           }
+          await Promise.race([Promise.all([document.fonts?.ready,
+            ...Array.from(host.querySelectorAll('img'), image=>image.decode().catch(()=>{}))]),interrupted]);
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          if (epoch !== revision) return;
+          if (error) throw error;
           editor = nextEditor;
           if (nativeInput || saved) originalPackage = buffer;
           if (nativeInput && nativeBlocks.length) {
@@ -1210,8 +1229,9 @@ function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist
             if (persist) void window.VERSIONS.autosave({force:true});
           } else {
             window.VERSIONS.loadedDocument(false);
-            if (!blank) void window.VERSIONS.autosave({force:true});
+            if (!blank) await window.VERSIONS.autosave({force:true});
           }
+          complete(epoch === revision);
           return;
         }
         await new Promise(resolve => setTimeout(resolve, 50));
@@ -1231,11 +1251,13 @@ function load(content, { nativeKey: key, nativeInput, nativeBlocks = [], persist
         : 'STRUCTURA could not open this document. Retry, download a recovery copy, or open a saved version.';
       recovery.querySelector('#recoverDraftCopy').hidden = !key || !content.trim();
       window.VERSIONS.loadedDocument(false, 'recovery');
+      complete(false);
       console.warn('Document open failed', error);
     } finally {
       clearTimeout(deadline);
     }
   }, 0);
+  return done;
 }
 
 function retry() {

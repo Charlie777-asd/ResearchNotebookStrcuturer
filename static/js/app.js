@@ -142,6 +142,8 @@ const APP = (() => {
 
   // Source-preserving structuring state
   let currentBlocks = [];
+  let canonicalBlocks = [];
+  let canonicalTitle = '';
   let currentBlockMap = {};
   let currentAssignments = {};
   let currentUnassignedIds = [];
@@ -351,7 +353,7 @@ const APP = (() => {
         const candidate = templatesCache.find(template => template.id === templateSel.value);
         if (candidate) {
           renderTemplateMeta(candidate);
-          applyTemplateById(candidate.id, { insertSkeleton: false, silent: true });
+          if (!window.CASUAL_DOCS?.isActive()) applyTemplateById(candidate.id, { insertSkeleton: false, silent: true });
         }
         document.getElementById('removeWordTemplate').hidden = !candidate?.custom;
       });
@@ -591,7 +593,7 @@ const APP = (() => {
     closeMenus();
     const html = window.EDITOR ? EDITOR.getContent() : '';
     try {
-      const resp = await fetch(window.RESEARCH_WORKFLOW?.url('/api/validate-document') || '/api/validate-document', {
+      const resp = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/validate-document', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1039,9 +1041,13 @@ const APP = (() => {
   async function applySelectedTemplateLayout() {
     const select = document.getElementById('templateSelect');
     const next = templatesCache.find(template => template.id === select.value);
-    if (!next || templateBusy) return;
+    if (!next || templateBusy || next.id === activeTemplateId) return;
     if (!window.CASUAL_DOCS?.isActive()) return showToast('Open the manuscript before applying a template.', 'info');
-    if (!window.confirm(`Apply ${next.name}? Your text, source links and section assignments will stay in place.`)) {
+    const rebuild = canonicalBlocks.length && !next.custom;
+    const change = rebuild ? 'Rebuild from original sources? Editor-only changes remain in Versions.'
+      : next.custom ? 'Apply this custom layout to the existing text?'
+      : 'Original source blocks are unavailable. Keep the edited text and apply layout only? Reimport originals for full restructuring.';
+    if (!window.confirm(next.name + ' · ' + change + ' The current draft will be saved.')) {
       select.value = activeTemplateId;
       renderTemplateMeta(getSelectedTemplate());
       return;
@@ -1050,25 +1056,56 @@ const APP = (() => {
     const previousId = activeTemplateId;
     const start = performance.now();
     templateBusy = true;
+    let checkpoint, replacing = false;
+    const original = CASUAL_DOCS.manuscript?.().doc;
     try {
-      if (!await VERSIONS.save('Before template change', {silent:true})) {
+      checkpoint = await VERSIONS.save('Before template change', {silent:true});
+      if (!checkpoint) {
         select.value = previousId;
         return;
       }
-      applyLayoutConfig(next, next.id);
-      CASUAL_DOCS.applyLayout(getLayoutConfig(), true);
+      if (rebuild) {
+        showLoading('Rebuilding from original source…');
+        const input = RESEARCH_WORKFLOW.sourceDraft(next.id,canonicalBlocks,canonicalTitle);
+        const result = await RESEARCH_WORKFLOW.structure(input, (pct,msg)=>{
+          setLoadingProgress(pct);
+          if (msg) setLoadingMsg(msg);
+        });
+        hideLoading();
+        const choices = await RESEARCH_WORKFLOW.reviewSections(result);
+        if (choices === null) {
+          select.value = previousId;
+          renderTemplateMeta(getSelectedTemplate());
+          return;
+        }
+        const draft = RESEARCH_WORKFLOW.applySectionChoices(result,choices);
+        const originals = draft.native_docx_source
+          ? await RESEARCH_WORKFLOW.projectOriginals(VERSIONS.getActiveProjectId()) : [];
+        if (!CASUAL_DOCS.isActive() || CASUAL_DOCS.manuscript().doc !== original)
+          throw new Error('The draft changed during review. Save your changes and try again.');
+        replacing = true;
+        if (!await applyStructuringResult(draft,{originals}))
+          throw new Error('The new template could not open. Restoring the saved version.');
+      } else {
+        applyLayoutConfig(next, next.id);
+        CASUAL_DOCS.applyLayout(getLayoutConfig(), true);
+      }
       reportEditorEvent('template_switched', {previous:previousId, start});
-      void VERSIONS.autosave();
+      if (!rebuild) await VERSIONS.autosave();
       renderTemplateMeta(next);
       renderCitationRuleBox(next);
       showToast(`Applied ${next.name}`, 'success');
     } catch (error) {
       reportEditorEvent('template_failed', {previous:previousId, start});
       applyLayoutConfig(previous, previousId);
+      if (replacing && checkpoint?.nativeKey) {
+        document.getElementById('docName').textContent = checkpoint.docName;
+        await EDITOR.setRawHTML(checkpoint.content,{nativeKey:checkpoint.nativeKey});
+      }
       select.value = previousId;
       renderTemplateMeta(getSelectedTemplate());
       showToast(error.message, 'error');
-    } finally { templateBusy = false; }
+    } finally { templateBusy = false; hideLoading(); }
   }
 
   async function importWordTemplate(file, options) {
@@ -1291,6 +1328,7 @@ const APP = (() => {
     rawDocText = '';
     window.EXPERIMENT_RECORDS?.restore(null);
     queuedSourceBlocks = [];
+    canonicalBlocks = [];
     currentBlocks = [];
     currentBlockMap = {};
     currentAssignments = {};
@@ -1407,6 +1445,8 @@ const APP = (() => {
       }))];
       switchRightTabByName('mapping');
     } else if (meta?.blocks) {
+      canonicalBlocks = structuredClone(meta.blocks);
+      canonicalTitle = document.getElementById('docName')?.textContent?.trim() || '';
       currentBlocks = meta.blocks;
       currentBlockMap = {};
       currentBlocks.forEach(b => { currentBlockMap[b.id] = b; });
@@ -1512,8 +1552,8 @@ const APP = (() => {
     structuring = button.disabled = true;
     showLoading('Analyzing current manuscript…');
     try {
-      const response = await RESEARCH_WORKFLOW.request('/api/structure-preview', {
-        method:'POST', headers:{'Content-Type':'application/json'}, signal:AbortSignal.timeout(20000),
+      const response = await RESEARCH_WORKFLOW.processRequest('/api/structure-preview', {
+        method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({ template_id: structuringTemplate()?.id || 'general',
           blocks:candidates.map(item => ({ id:`live-${item.index}`, text:item.text })), }),
       });
@@ -1607,6 +1647,8 @@ const APP = (() => {
       await CASUAL_DOCS.appendStructured(incoming.body.innerHTML, snapshot);
       restoreResearchState({
         ...getWorkspaceState({includeHTML:false}),
+        canonicalBlocks: currentBlocks.length && !canonicalBlocks.length ? [] :
+          [...canonicalBlocks, ...blocks.map((block,i)=>({...block,position:canonicalBlocks.length+i}))],
         blocks:[...currentBlocks, ...(result.blocks || blocks)],
         assignments:Object.fromEntries([...new Set([...Object.keys(currentAssignments), ...Object.keys(result.assignments || {})])]
           .map(key => [key, [...(currentAssignments[key] || []), ...(result.assignments?.[key] || [])]])),
@@ -1631,6 +1673,10 @@ const APP = (() => {
     const sel = document.getElementById('templateSelect');
     if (sel) sel.value = activeTemplateId;
 
+    if (Array.isArray(res.canonical_blocks)) {
+      canonicalBlocks = res.canonical_blocks;
+      canonicalTitle = res.canonical_title || '';
+    }
     currentBlocks = res.blocks || [];
     currentBlockMap = res.block_map || {};
     if (!Object.keys(currentBlockMap).length && currentBlocks.length) {
@@ -1647,7 +1693,7 @@ const APP = (() => {
     if (res.native_package_review) showToast('This mixed-source draft reconstructs Word content. Check notes, drawings, and page furniture against the original files.','warning');
     // The HTML-to-Word bridge reads the layout synchronously when opening.
     if (res.template) applyLayoutConfig(res.template, activeTemplateId);
-    if (window.EDITOR) EDITOR.setRawHTML(res.assembled_html || '<p></p>',{
+    const opened = window.EDITOR && EDITOR.setRawHTML(res.assembled_html || '<p></p>',{
       nativeInput:wordOriginal || undefined,
       nativeBlocks:wordOriginal ? currentBlocks : undefined,
     });
@@ -1664,12 +1710,12 @@ const APP = (() => {
     renderMappingPanel();
     if (res.validation) renderValidationReport(res.validation);
     updateReferencesPanel((res.references || []).join('\n') || (EDITOR ? EDITOR.getText() : ''));
-    if (window.VERSIONS) VERSIONS.autosave();
     syncActionButtons(true);
 
     if (!keepCollapsed && (currentUnassignedIds.length > 0 || currentDuplicates.length > 0 || usedMode === 'manual')) {
       switchRightTabByName('mapping');
     }
+    return opened;
   }
 
   function computeMissingSections(tpl, assignments) {
@@ -2003,6 +2049,7 @@ const APP = (() => {
       mappingTemplateId,
       structuringMode,
       blocks: currentBlocks || [],
+      canonicalBlocks, canonicalTitle,
       assignments: currentAssignments || {},
       unassignedIds: currentUnassignedIds || [],
       ambiguousIds: currentAmbiguousIds,
@@ -2017,6 +2064,7 @@ const APP = (() => {
     }
     if (!Array.isArray(state?.blocks) || !state.blocks.length) {
       if (clearMissing) {
+        canonicalBlocks = [];
         currentBlocks = [];
         currentBlockMap = {};
         currentAssignments = {};
@@ -2030,6 +2078,8 @@ const APP = (() => {
       }
       return;
     }
+    canonicalBlocks = Array.isArray(state.canonicalBlocks) ? state.canonicalBlocks : [];
+    canonicalTitle = state.canonicalTitle || '';
     currentBlocks = state.blocks;
     currentBlockMap = Object.fromEntries(currentBlocks.map(block => [block.id, block]));
     currentAssignments = state.assignments || {};
@@ -2184,7 +2234,7 @@ const APP = (() => {
 
     showToast('Converting existing citations deterministically…', 'info');
     try {
-      const resp = await fetch(window.RESEARCH_WORKFLOW?.url('/api/convert-citations') || '/api/convert-citations', {
+      const resp = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/convert-citations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, direction }),

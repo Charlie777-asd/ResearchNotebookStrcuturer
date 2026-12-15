@@ -129,7 +129,7 @@ class ModelManager:
         try:
             import onnxruntime  # noqa: F401
             onnx_ok = True
-        except ImportError:
+        except (ImportError, OSError):
             pass
 
         onnx_path = BGE_ONNX_PATH
@@ -139,7 +139,16 @@ class ModelManager:
         )
 
         mem = self.get_memory_info()
-        bge_ready = bool(onnx_ok and self.has_bge_files())
+        # Availability must agree with the encoder, including failed lazy loads.
+        bge_ready = False
+        if onnx_ok and self.has_bge_files():
+            try:
+                from .semantic_service import SEMANTIC_SERVICE
+                import tokenizers
+                bge_ready = SEMANTIC_SERVICE.is_available()
+            except (ImportError, OSError):
+                pass
+        tfidf_fallback = not bge_ready
 
         return {
             "engine": "Research Language Engine (RLE)",
@@ -153,6 +162,7 @@ class ModelManager:
             "minilm_model": "BAAI/bge-small-en-v1.5 INT8 ONNX",
             "minilm_file": os.path.basename(onnx_path) if onnx_path else None,
             "minilm_size_mb": round(bge_bytes / (1024 * 1024), 2),
+            "tfidf_fallback": tfidf_fallback,
             "qwen_ready": False,  # Qwen removed
             "qwen_available": False,  # Qwen removed
             "qwen_model": None,

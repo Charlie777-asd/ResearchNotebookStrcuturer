@@ -181,8 +181,9 @@ const EDITOR = (() => {
     const source = new DOMParser().parseFromString(staged.html, 'text/html');
     stagedText = source.body.textContent;
     savedSelection = undefined;
-    window.CASUAL_DOCS?.load(staged.html, staged.options);
+    const opened = window.CASUAL_DOCS?.load(staged.html, staged.options);
     updateWordCount();
+    return opened;
   }
 
   function launch() {

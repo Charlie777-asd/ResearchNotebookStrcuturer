@@ -191,8 +191,14 @@ class ComprehensiveRLETests(unittest.TestCase):
         self.assertEqual({w["url"] for w in EXTERNAL_WORKSPACES}, {"https://chatgpt.com", "https://gemini.google.com"})
 
         capabilities = MODEL_MANAGER.get_capabilities()
-        self.assertTrue(capabilities["semantic_available"])
-        self.assertTrue(capabilities["bge_available"])
+        from unittest.mock import patch
+        with patch.object(MODEL_MANAGER, "has_bge_files", return_value=False):
+            fallback = MODEL_MANAGER.get_capabilities()
+            self.assertTrue(fallback["tfidf_fallback"])
+            self.assertFalse(fallback["semantic_available"])
+            self.assertFalse(fallback["bge_available"])
+        self.assertEqual(capabilities["semantic_available"], capabilities["bge_available"])
+        self.assertEqual(capabilities["bge_available"], not capabilities["tfidf_fallback"])
         self.assertFalse(capabilities["qwen_available"])
         self.assertFalse(capabilities["minilm_available"])
         self.assertGreaterEqual(len(capabilities["models"]), 1)

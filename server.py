@@ -673,7 +673,8 @@ def editor_event():
 @app.route("/api/health", methods=["GET"])
 def health():
     from flask import g
-    semantic = os.path.isfile(BGE_ONNX_PATH) and os.path.isfile(BGE_TOKENIZER_PATH)
+    semantic = bool(os.path.isfile(BGE_ONNX_PATH) and os.path.isfile(BGE_TOKENIZER_PATH)
+                    and ai_dock.MODEL_MANAGER.get_capabilities()["bge_available"])
     pulse = feedback_configured()
     engine = "BAAI/bge-small-en-v1.5 INT8 ONNX (CPU)" if semantic else "Local TF-IDF"
     return jsonify({
@@ -683,7 +684,8 @@ def health():
         "limits": {"upload_mib": MAX_UPLOAD_MB, "files": MAX_UPLOAD_FILES,
                    "pdf_pages": int(os.getenv("RESEARCH_MAX_PDF_PAGES", "100")),
                    "sessions": MAX_SESSIONS, "worker_mb": int(os.getenv("RESEARCH_JOB_MEMORY_MB", "390")),
-                   "result_mib": int(os.getenv("RESEARCH_JOB_RESULT_MB", "16"))},
+                   "result_mib": int(os.getenv("RESEARCH_JOB_RESULT_MB", "16")),
+                   "queued_jobs": PARSE_JOBS.queue_limit},
         "pulse": {"configured": pulse, "enabled": pulse, "status": "enabled" if pulse else "disabled"},
         "capabilities": {"engine": engine, "active": semantic, "bge_available": semantic,
                          "cpu_threads": int(os.getenv("RLE_CPU_THREADS", "2"))},
@@ -714,6 +716,23 @@ def _job_rejected(message, status=400):
     return jsonify({"error": message}), status
 
 
+def _reserve_request(kind, synchronous=False):
+    import hashlib
+    key = request.headers.get("X-Submission-Id", "")
+    if key and not re.fullmatch(r"[0-9a-f]{32,64}", key):
+        return None, _job_rejected("Invalid submission key.")
+    digest = hashlib.sha256(key.encode("ascii")).hexdigest() if key else ""
+    size = request.content_length
+    if size is None:
+        size = app.config["MAX_CONTENT_LENGTH"]
+    if size > app.config["MAX_CONTENT_LENGTH"]:
+        return None, _job_rejected("Document exceeds the upload limit.", 413)
+    job, replay = PARSE_JOBS.admit(kind, size, digest if not synchronous else "", synchronous)
+    if job is None:
+        return None, _job_rejected("Document processing is busy or at capacity. Retry shortly.", 429)
+    return (None, _job_accepted(job)) if replay else (job, None)
+
+
 def _stage_files(kind, field):
     """Shared ingest for upload/import/template kinds.
 
@@ -721,9 +740,9 @@ def _stage_files(kind, field):
     job is abandoned (temp dir cleaned, active slot freed) on any failure,
     so validation errors never leak a stuck "starting" job.
     """
-    job = PARSE_JOBS.reserve(kind)
-    if job is None:
-        return None, _job_rejected("Job in progress", 429)
+    job, error = _reserve_request(kind)
+    if error:
+        return None, error
     try:
         files = [f for f in request.files.getlist(field) if getattr(f, "filename", "")]
     except Exception:
@@ -749,6 +768,7 @@ def _stage_files(kind, field):
             with open(job.path / staged, "wb") as handle:
                 upload.save(handle)
                 size = handle.tell()
+            upload.close()
             total_size += size
             if total_size > UPLOAD_BYTES:
                 PARSE_JOBS.abandon(job)
@@ -814,9 +834,9 @@ def jobs_status(job_id):
 @app.route("/api/jobs/structure", methods=["POST"])
 def jobs_structure():
     """Start a structure job with a JSON payload (stored verbatim as input.json)."""
-    job = PARSE_JOBS.reserve("structure")
-    if job is None:
-        return _job_rejected("Job in progress", 429)
+    job, error = _reserve_request("structure")
+    if error:
+        return error
     try:
         # Keep untrusted JSON parsing in the limited worker. A second full
         # deserialization in the web process doubled peak memory on image jobs.
@@ -853,7 +873,7 @@ def jobs_result(job_id):
     event("job.result", kind=job.kind, status=status)
     from werkzeug.wsgi import wrap_file
     return Response(wrap_file(request.environ, stream, buffer_size=65536), status=status,
-                    mimetype="application/json", direct_passthrough=True)
+                    headers=job.response_headers or {"Content-Type": "application/json"}, direct_passthrough=True)
 
 
 @app.route("/api/upload-multi", methods=["POST"])
@@ -883,6 +903,12 @@ def upload_multi():
         safe_name = sanitize_upload_filename(getattr(f, "filename", "unknown"))
         ext = os.path.splitext(safe_name)[1].lower().strip(".")
         try:
+            budget = remaining_pdf_pages if ext == "pdf" else None
+            content = f.read() if hasattr(f, 'read') else b''
+            size = len(content)
+            if ext in {"txt", "md", "csv"} and size > 4 * MAX_SESSION_CHARS + 4:
+                return jsonify({"error":"Text source exceeds the session budget. Split it into smaller files.", "original_chars": size, "limit": MAX_SESSION_CHARS}), 413
+            f.seek(0) if hasattr(f, 'seek') else None
             budget = remaining_pdf_pages if ext == "pdf" else None
             result = extract_text_from_file(f, page_budget=budget)
             image_chars += sum(len(b.get("image_data") or "") for b in result.get("elements", []))
@@ -2799,7 +2825,7 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict, layou
         paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
         paragraph.add_run().add_picture(io.BytesIO(raw), width=Inches(inches))
 
-    def render_block(node: _SafeDOMNode, is_first_title_h1: bool = False):
+    def render_block(node: _SafeDOMNode, is_first_title_h1: bool = False, inherited_source=None):
         nonlocal current_section
         tag = node.tag
         cls_tokens = set(node.attrs.get("class", "").split())
@@ -2855,15 +2881,15 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict, layou
             return
 
         if tag == "img":
-            alt = (node.attrs.get("alt") or "Figure").strip() or "Figure"
             img_bytes = _decode_safe_docx_image(node)
+            p = doc.add_paragraph()
             if img_bytes is not None:
-                p = doc.add_paragraph()
                 add_image(p, img_bytes)
-                _tag_paragraph(p, _docx_source_attrs(node))
-                return
-            p = doc.add_paragraph(f"[Image unavailable: {alt}]")
-            _tag_paragraph(p, _docx_source_attrs(node))
+            else:
+                alt = (node.attrs.get("alt") or "Figure").strip() or "Figure"
+                p.add_run(f"[Image unavailable: {alt}]")
+            # Extracted figures and equation crops carry provenance on their wrapper.
+            _tag_paragraph(p, {**(inherited_source or {}), **_docx_source_attrs(node)})
             return
 
         if tag in ("ul", "ol"):
@@ -2906,13 +2932,13 @@ def _build_docx_bytes(title: str, fmt: str, html_body: str, options: dict, layou
                 inline_buf = []
                 for c in node.children:
                     if c.tag in ("p", "div", "table", "ul", "ol", "pre", "h1", "h2", "h3", "h4", "img", "figure") or c.attrs.get("data-formula"):
-                        if inline_buf:
+                        if any(ic.tag != "#text" or ic.text.strip() for ic in inline_buf):
                             p = doc.add_paragraph()
                             for ic in inline_buf:
                                 _emit_docx_inline_runs(p, ic)
                             _tag_paragraph(p, _docx_source_attrs(node))
-                            inline_buf = []
-                        render_block(c)
+                        inline_buf = []
+                        render_block(c, inherited_source=_docx_source_attrs(node) or inherited_source)
                     else:
                         inline_buf.append(c)
                 if inline_buf and any(ic.tag != "#text" or ic.text.strip() for ic in inline_buf):
@@ -3657,14 +3683,18 @@ def _supervised_request(kind):
     from werkzeug.wsgi import wrap_file
     if not request.is_json:
         return _job_rejected("This operation requires a JSON document.", 415)
-    job = PARSE_JOBS.reserve(kind)
-    if job is None:
-        return _job_rejected("Document processing is busy. Retry shortly.", 429)
+    asynchronous = request.headers.get("Prefer") == "respond-async"
+    job, error = _reserve_request(kind, synchronous=not asynchronous)
+    if error:
+        return error
     try:
         with (job.path / "input.json").open("wb") as output:
             shutil.copyfileobj(request.stream, output, length=65536)
         if kind in ANALYSIS_ROUTES:
             job.session_auth = _session_auth()
+        if asynchronous:
+            PARSE_JOBS.start(job)
+            return _job_accepted(job)
         opened = PARSE_JOBS.run_sync(job)
     except Exception:
         if not job.finished:

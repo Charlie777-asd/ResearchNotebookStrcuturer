@@ -3,6 +3,7 @@ import io
 import os
 import time
 import unittest
+from service_case import ServiceCase
 from unittest.mock import patch
 
 import fitz
@@ -11,9 +12,10 @@ from research_jobs import ParseJobs
 import server
 
 
-class DeploymentTests(unittest.TestCase):
+class DeploymentTests(ServiceCase):
     def setUp(self):
         self.client = server.app.test_client()
+        self.enterContext(patch.dict(os.environ, RESEARCH_MAX_QUEUED_JOBS="0"))
         self.jobs = ParseJobs()
         self.enterContext(patch("server.PARSE_JOBS", self.jobs))
         self.enterContext(patch.dict(os.environ, {

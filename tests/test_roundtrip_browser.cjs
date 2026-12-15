@@ -11,9 +11,8 @@ const { chromium } = require(process.env.QA_PLAYWRIGHT_MODULE || 'playwright');
 const port = Number(process.env.QA_PORT || 5076);
 const origin = `http://127.0.0.1:${port}`;
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
-const server = spawn(process.env.QA_PYTHON || 'python', ['-c',
-  `from server import app; app.run(host='127.0.0.1',port=${port},use_reloader=False)`],
-  { cwd:root, windowsHide:true, stdio:['ignore','ignore','pipe'], env:{...process.env,CORS_ORIGINS:origin,RESEARCH_REQUIRE_JOBS:'1'} });
+const server = spawn(process.env.QA_PYTHON || 'python',['tests/loopback_server.py',String(port)],
+  { cwd:root, windowsHide:true, stdio:['pipe','ignore','pipe'], env:{...process.env,CORS_ORIGINS:origin,RESEARCH_REQUIRE_JOBS:'1'} });
 if (process.env.QA_VERBOSE) server.stderr.pipe(process.stderr);
 else server.stderr.resume();
 
@@ -54,6 +53,7 @@ async function guided(page,file) {
   await page.getByRole('button',{name:'Prepare draft',exact:true}).click();
   await waitForResult(page.getByText('Your draft is ready.',{exact:true}));
   await page.getByRole('button',{name:'Open editor',exact:true}).click();
+  await page.getByRole('button',{name:'Continue without missing headings',exact:true}).or(page.getByRole('button',{name:'Continue to Editor',exact:true})).first().click();
   await page.waitForURL('**/workspace?mode=structured');
   await page.waitForFunction(()=>window.CASUAL_DOCS?.isActive(),{},{timeout:100000});
 }
@@ -97,6 +97,64 @@ async function nativeWord(browser, file, results) {
   await exportFromMenu(page,'docx',path.join(output,'word-edited.docx'));
   await context.close();
   results.push({workflow:'Guided DOCX to the Document Editor, PDF and DOCX',status:'PASS',notes:'Byte identity before edits, autosave and native reopening verified.'});
+}
+
+async function templateRecovery(browser,results) {
+  const context=await browser.newContext({viewport:{width:390,height:844}});
+  await context.route('**/*',route=>route.request().url().startsWith(origin+'/') ? route.continue() : route.abort());
+  const page=await context.newPage();
+  page.on('dialog',d=>d.accept());
+  await guided(page,{name:'trial.txt',mimeType:'text/plain',buffer:Buffer.from(
+    'Introduction\n\nThe study tested a calibrated instrument in three independent laboratories.\n\nResults\n\nThe measurements showed 28.65 units for the control group.')});
+  const source=await page.evaluate(()=>APP.getWorkspaceState().canonicalBlocks);
+  assert.ok(source.length);
+  await page.evaluate(async()=>{
+    CASUAL_DOCS.insert('Private editor revision 753.');
+    if(!await VERSIONS.autosave({force:true}))throw Error('edit was not saved');
+  });
+  await page.reload();
+  await page.waitForFunction(()=>window.CASUAL_DOCS?.isActive() && CASUAL_DOCS.text().includes('revision 753'),null,{timeout:60000});
+  const openReview=async()=>{
+    await page.evaluate(()=>{
+      const select=document.getElementById('templateSelect');
+      select.value='apa';
+      select.dispatchEvent(new Event('change'));
+      window.switched=APP.applySelectedTemplateLayout();
+    });
+    const dialog=page.getByRole('dialog',{name:'Template Section Review'});
+    await dialog.waitFor({timeout:90000});
+    assert.match(await dialog.innerText(),/APA/);
+    assert.equal(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1),true);
+    return dialog;
+  };
+  let dialog=await openReview();
+  await dialog.getByRole('button',{name:'Back'}).click();
+  await page.evaluate(()=>window.switched);
+  assert.equal(await page.evaluate(()=>APP.getActiveTemplateId()),'general');
+  assert.match(await page.evaluate(()=>CASUAL_DOCS.text()),/revision 753/);
+  await page.setViewportSize({width:844,height:390});
+  dialog=await openReview();
+  await dialog.getByRole('button',{name:'Select all missing',exact:true}).click();
+  const added=await dialog.getByRole('checkbox').evaluateAll(inputs=>inputs.map(el=>el.nextElementSibling.textContent));
+  assert.ok(added.length);
+  await dialog.getByRole('button',{name:'Continue to Editor'}).click();
+  await page.evaluate(()=>window.switched);
+  const after=await page.evaluate(()=>({id:APP.getActiveTemplateId(),canonical:APP.getWorkspaceState().canonicalBlocks,
+    text:CASUAL_DOCS.text(),version:VERSIONS.getVersions().find(v=>v.name==='Before template change')?.id,
+    overflow:document.documentElement.scrollWidth>innerWidth+1}));
+  assert.equal(after.id,'apa');
+  assert.ok(after.version);
+  assert.equal(after.overflow,false);
+  assert.deepEqual(after.canonical, source);
+  assert.match(after.text,/28\.65/);
+  assert.doesNotMatch(after.text,/revision 753|\[MISSING:/);
+  for(const label of added) assert.ok(after.text.includes(label),label);
+  await page.evaluate(id=>VERSIONS.restore(id),after.version);
+  await page.waitForFunction(()=>CASUAL_DOCS.isActive() && CASUAL_DOCS.text().includes('revision 753'),null,{timeout:60000});
+  assert.equal(await page.evaluate(()=>APP.getActiveTemplateId()),'general');
+  assert.deepEqual(await page.evaluate(()=>APP.getWorkspaceState().canonicalBlocks),source);
+  await context.close();
+  results.push({workflow:'Mobile review, Back, source-only APA rebuild with inserted headings and edited version recovery',status:'PASS'});
 }
 
 async function functionalWorkspace(browser, results) {
@@ -779,6 +837,7 @@ async function interruptedUpload(browser, results) {
         ['Upload cancellation',()=>interruptedUpload(browser,results)],
       ] : []),
       ...(process.env.QA_SCAN_PDF ? [['Image-only PDF',()=>scannedPages(browser,process.env.QA_SCAN_PDF,results)]] : []),
+      ...(!process.env.QA_CASE || process.env.QA_CASE==='template' ? [['Template recovery',()=>templateRecovery(browser,results)]] : []),
       ...(process.env.QA_CASE==='responsive' ? [['Responsive application',()=>responsiveChrome(browser,results)]] : []),
       ...(process.env.QA_CASE==='functional' ? [['Functional workspace',()=>functionalWorkspace(browser,results)]] : []),
       ...(process.env.QA_CASE==='mixed' ? [['Mixed independent sources',()=>mixedWorkspace(browser,results)]] : []),
@@ -809,5 +868,5 @@ async function interruptedUpload(browser, results) {
     }
     await fs.writeFile(path.join(output,'browser-results.json'),JSON.stringify(results,null,2));
     console.log(results.map(r=>`${r.status} ${r.workflow}`).join('\n'));
-  } finally { server.kill(); await browser?.close(); }
+  } finally { server.stdin.end(); await browser?.close(); }
 })().catch(error=>{ console.error(error);process.exitCode=1; });

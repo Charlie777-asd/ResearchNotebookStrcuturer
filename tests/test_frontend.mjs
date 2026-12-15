@@ -833,15 +833,17 @@ test('template changes preserve existing headings and only insert missing ones o
   await app.init();
 
   function choose(id) {
+    const active = app.getActiveTemplateId();
     select.value = id;
     for (const change of select._listeners.get('change')) change({target: select});
-    assert.equal(app.getActiveTemplateId(), id);
+    assert.equal(app.getActiveTemplateId(), active, "preview must not overwrite the saved template");
     assert.ok(preview.textContent.includes(templates.find(t => t.id === id).name));
     assert.equal(sandbox.EDITOR.getContent(), original);
   }
   for (const [id, columns] of [['ieee', 2], ['apa', 1], ['ieee', 2]]) {
     choose(id);
     await app.applySelectedTemplateLayout();
+    assert.equal(app.getActiveTemplateId(), id);
     assert.deepEqual(applied.at(-1), [id, columns, true]);
     assert.equal(sandbox.EDITOR.getContent(), original);
   }

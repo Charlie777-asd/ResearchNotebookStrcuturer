@@ -97,11 +97,11 @@ const EXPORT = (() => {
     const layout_config = getLayoutConfig();
 
     try {
-      const resp = await fetch(window.RESEARCH_WORKFLOW?.url('/api/export/pdf') || '/api/export/pdf', {
-        method: 'POST', signal: AbortSignal.timeout(110000),
+      const resp = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/export/pdf', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, format, html, options, layout_config })
-      });
+      }, (_,message)=>{ if (message) setStatus(message,'working'); });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
         throw new Error(err.error || 'PDF generation failed');
@@ -140,11 +140,11 @@ const EXPORT = (() => {
     const layout_config = getLayoutConfig();
 
     try {
-      const resp = await fetch(window.RESEARCH_WORKFLOW?.url('/api/export/docx') || '/api/export/docx', {
-        method: 'POST', signal: AbortSignal.timeout(110000),
+      const resp = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/export/docx', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, format, html, options, layout_config })
-      });
+      }, (_,message)=>{ if (message) setStatus(message,'working'); });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
         throw new Error(err.error || 'DOCX generation failed');
@@ -559,8 +559,8 @@ ${body}
   async function toRTF() {
     showToast('⏳ Generating RTF…', 'info');
     try {
-      const response = await fetch(window.RESEARCH_WORKFLOW?.url('/api/export/rtf') || '/api/export/rtf', {
-        method: 'POST', signal: AbortSignal.timeout(110000),
+      const response = await (window.RESEARCH_WORKFLOW?.processRequest || fetch)('/api/export/rtf', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: getDocTitle(),
@@ -568,7 +568,7 @@ ${body}
           options: getOptions(),
           layout_config: getLayoutConfig(),
         })
-      });
+      }, (_,message)=>{ if (message) setStatus(message,'working'); });
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
         throw new Error(err.error || `HTTP ${response.status}`);
