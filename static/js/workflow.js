@@ -125,8 +125,8 @@ window.RESEARCH_WORKFLOW = (() => {
         const id = JSON.stringify([name, file.name, file.size, file.lastModified]);
         if (known.has(id)) continue;
         bytes += file.size;
-        if (file.size > 12 * 1024 * 1024 || current.length >= 12 || bytes > 24 * 1024 * 1024) {
-          throw new Error('Originals are limited to 12 files, 12 MiB per file and 24 MiB per document.');
+        if (current.length >= 20 || bytes > 50 * 1024 * 1024) {
+          throw new Error('The browser can keep 20 originals totaling 50 MiB per document. Keep your local copies.');
         }
         current.push({ id, name, file });
         known.add(id);
@@ -193,17 +193,24 @@ window.RESEARCH_WORKFLOW = (() => {
   }
 
   async function whenAvailable(attempt, progress = () => {}, signal) {
-    try {
-      return await attempt();
-    } catch (error) {
-      if (error.status !== 429) {
-        if ([502,503,504].includes(error.status))
+    // Retry only explicit admission refusals. A lost POST might already be running.
+    for (let tries = 0; ; tries++) {
+      signal?.throwIfAborted();
+      try {
+        return await attempt();
+      } catch (error) {
+        if (signal?.aborted) throw signal.reason;
+        if (error.status === 429) {
+          if (tries >= 4) throw new Error('The parser is busy. Your work is safe. Retry in a minute.');
+          progress(undefined, 'Waiting for the parser…');
+          await delay(8000, signal);
+          continue;
+        }
+        if ([502,503,504].includes(error.status) && !/memory|limit/i.test(error.message))
           throw new Error('The service is starting or temporarily unavailable. Retry shortly.');
+        if (error instanceof TypeError) throw new Error('Connection interrupted. Check your network and retry from the saved source.');
         throw error;
       }
-      progress(undefined, 'Waiting for the parser…');
-      await delay(8000, signal);
-      return attempt();
     }
   }
 
@@ -235,7 +242,7 @@ window.RESEARCH_WORKFLOW = (() => {
       const { page, pages, stage, filename } = state.progress || {};
       const hasPageProgress = Number.isInteger(pages) && pages > 0 && Number.isInteger(page) && page >= 0 && page <= pages;
       progress(hasPageProgress ? 100 * page / pages : undefined,
-        hasPageProgress ? `${filename} · page ${page} of ${pages}` : stage || 'Processing…');
+        hasPageProgress ? `${filename || stage || "PDF"} · page ${page} of ${pages}` : stage || 'Processing…');
       if (state.state === 'ready') return get('/result', 45000);
       if (state.state === 'cancelled' || state.state === 'failed') throw new Error(state.error || 'Processing stopped.');
       if (state.state !== 'starting' && state.state !== 'running') throw new Error('The parser returned an invalid job status. Retry from the saved source.');
@@ -274,7 +281,10 @@ window.RESEARCH_WORKFLOW = (() => {
   async function upload(path, form, progress = () => {}, { retry = false } = {}) {
     return runOperation(async (operation, signal) => {
       const kind = path.endsWith('/import-document') ? 'import' : path.endsWith('/import-template') ? 'template' : 'upload';
-      lastUpload = { path, kind, files: Array.from(form.values()) };
+      const files = Array.from(form.values());
+      if (files.length > 20 || files.reduce((n,f)=>n+f.size,0) > 50 * 1024**2)
+        throw new Error('Choose up to 20 files totaling 50 MiB per upload.');
+      lastUpload = { path, kind, files };
       try { await access('last-upload', lastUpload); }
       catch { window.showToast?.('Browser storage is full or unavailable. Keep this tab open to retry.', 'warning'); }
       if (retry) {
@@ -294,7 +304,15 @@ window.RESEARCH_WORKFLOW = (() => {
       const job = await whenAvailable(() => transfer('/api/jobs/' + kind, form, progress, signal), progress, signal);
       operation.job = job;
       await access('last-job', { job, kind }).catch(() => {});
-      const parsed = await result(job, progress, operation);
+      let parsed;
+      try {
+        parsed = await result(job, progress, operation);
+      } catch (error) {
+        // A deterministic rejection cannot be fixed by fetching the same result.
+        if (error.status === 400 || error.status === 413 || error.status === 422)
+          await access('last-job', null).catch(() => {});
+        throw error;
+      }
       await access('last-job', null).catch(() => {});
       return parsed;
     });
@@ -313,9 +331,18 @@ window.RESEARCH_WORKFLOW = (() => {
     return runOperation(async (operation, signal) => {
       const job = await whenAvailable(() => request('/api/jobs/structure', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload), signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
+        body: JSON.stringify({...payload, reuse_input_images:true}), signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
       }).then(responseJSON), progress, signal);
-      return result(job, progress, operation);
+      const draft = await result(job, progress, operation);
+      for (const block of draft.blocks || []) {
+        if (!Number.isInteger(block.input_image_index)) continue;
+        const input = payload.blocks?.[block.input_image_index];
+        if (!input?.image_data || input.id !== block.id)
+          throw new Error('Could not match an image to its source. Retry from the saved files.');
+        block.image_data = input.image_data;
+        delete block.input_image_index;
+      }
+      return draft;
     });
   }
 

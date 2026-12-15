@@ -567,6 +567,22 @@ async function journalRecovery(browser,file,results) {
     figures:journal.figures,tables:journal.tables,formulasInReview:journal.formulas});
 }
 
+async function scannedPages(browser, file, results) {
+  const context = await browser.newContext({acceptDownloads:true});
+  await context.route('**/*',route=>route.request().url().startsWith(origin) ? route.continue() : route.abort());
+  const page = await context.newPage();
+  await guided(page,file);
+  const count = () => page.evaluate(()=>new DOMParser().parseFromString(CASUAL_DOCS.html(),'text/html').images.length);
+  assert.equal(await count(),7);
+  await page.evaluate(()=>VERSIONS.autosave());
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.CASUAL_DOCS?.isActive(),null,{timeout:65000});
+  assert.equal(await count(),7);
+  await exportFromMenu(page,'docx',path.join(output,'scan.docx'));
+  results.push({workflow:'Seven image pages through review, editor, saved draft, reload and DOCX',status:'PASS'});
+  await context.close();
+}
+
 async function responsiveChrome(browser, results) {
   const sizes = {desktop:[1440,980],tablet:[834,1112],mobile:[390,844]};
   for (const [name,[width,height]] of Object.entries(sizes)) {
@@ -576,6 +592,7 @@ async function responsiveChrome(browser, results) {
     const errors = [];
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto(origin,{waitUntil:'domcontentloaded'});
+    await page.locator('#enterStructuraBtn').click();
     await page.evaluate(()=>document.fonts.ready);
     await page.getByRole('heading',{name:/Research is complex\./}).waitFor();
     assert.match(await page.title(),/^STRUCTURA/);
@@ -761,6 +778,8 @@ async function interruptedUpload(browser, results) {
         ['Responsive application',()=>responsiveChrome(browser,results)],
         ['Upload cancellation',()=>interruptedUpload(browser,results)],
       ] : []),
+      ...(process.env.QA_SCAN_PDF ? [['Image-only PDF',()=>scannedPages(browser,process.env.QA_SCAN_PDF,results)]] : []),
+      ...(process.env.QA_CASE==='responsive' ? [['Responsive application',()=>responsiveChrome(browser,results)]] : []),
       ...(process.env.QA_CASE==='functional' ? [['Functional workspace',()=>functionalWorkspace(browser,results)]] : []),
       ...(process.env.QA_CASE==='mixed' ? [['Mixed independent sources',()=>mixedWorkspace(browser,results)]] : []),
       ...(process.env.QA_CASE==='restart' ? [['Legacy draft and Chrome restart',()=>restartWorkspace(browser,results)]] : []),

@@ -51,3 +51,28 @@ test('cancellation targets the same origin, job and token',async()=>{
   await result;
   assert.deepEqual(cancelled,{url:origin+'/api/jobs/job123/status',token:'opaque'});
 });
+
+test('image reuse restores each original once and rejects unmatched blocks',async()=>{
+  let id='scan';
+  const api=workflow(async(url,opts)=>{
+    if (url.endsWith('/structure')) {
+      assert.equal(JSON.parse(opts.body).reuse_input_images,true);
+      return Response.json({id:'upload',token:'random'});
+    }
+    if (url.endsWith('/status')) return Response.json({state:'ready'});
+    return Response.json({blocks:[{id,input_image_index:0}]});
+  });
+  const payload={blocks:[{id:'scan',image_data:'data:image/jpeg;base64,ZmFrZQ=='}]};
+  assert.deepEqual((await api.structure(payload)).blocks,payload.blocks);
+  id='different';
+  await assert.rejects(api.structure(payload),/match an image/);
+});
+
+test('busy admission is bounded and interrupted submissions are never replayed',async()=>{
+  const api=workflow(()=>{throw Error('unexpected fetch');});
+  let n=0;
+  await assert.rejects(api.whenAvailable(()=>{n++; throw Object.assign(Error('busy'),{status:429});}),/busy/);
+  assert.equal(n,5);
+  await assert.rejects(api.whenAvailable(()=>{n++; throw Error('interrupted');}),/interrupted/);
+  assert.equal(n,6);
+});

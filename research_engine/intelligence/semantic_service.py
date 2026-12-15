@@ -32,8 +32,6 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
-import onnxruntime as ort
-from tokenizers import Tokenizer
 
 
 
@@ -265,6 +263,9 @@ class SemanticService:
             if self._session is not None and self._tokenizer is not None:
                 return
             try:
+                # Keep native libraries out of web and fallback-only processes.
+                import onnxruntime as ort
+                from tokenizers import Tokenizer
                 # CPU-only execution provider, bounded threads
                 so = ort.SessionOptions()
                 so.intra_op_num_threads = DEFAULT_CPU_THREADS

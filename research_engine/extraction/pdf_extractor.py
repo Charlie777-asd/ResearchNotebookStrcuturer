@@ -149,7 +149,7 @@ def _cluster_drawing_figures(page, drawings, table_rects, text_blocks):
 
 def _text_elements(page, page_idx: int, filename: str = "document.pdf", font_sizes: list[float] | None = None) -> list[dict]:
     """Extract text elements from a PDF page, splitting horizontally separated column fragments."""
-    p_dict = page.get_text("dict") or {}
+    p_dict = page.get_text("dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES) or {}
     out: list[dict] = []
     for b in p_dict.get("blocks", []):
         if b.get("type") != 0:
@@ -475,7 +475,46 @@ def _display_equations(page, page_idx: int, blocks: list[dict], drawings: list[d
         blocks[:] = new_blocks
 
 
-def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=None, progress=None) -> dict:
+def page_image(page, images, info, drawings):
+    """Reuse an untransformed full-page JPEG. Render composite pages including annotations."""
+    rect = page.rect
+    if (len(images) == len(info) == 1 and not page.rotation and not drawings
+            and not page.first_annot and not page.first_widget and not images[0][1]
+            and images[0][8] == "DCTDecode" and info[0].get("colorspace") in (1, 3)
+            and not info[0].get("has-mask") and not page.get_xobjects()):
+        transform = info[0].get("transform", ())
+        expected = (rect.width, 0, 0, rect.height, rect.x0, rect.y0)
+        if (len(transform) == 6 and all(abs(a-b) < .1 for a,b in zip(transform, expected))
+                and page.parent.xref_get_key(images[0][0], "Decode")[0] == "null"
+                and not re.search(rb"\b(?:W|gs)\b", page.read_contents())):
+            raw = page.parent.xref_stream_raw(images[0][0])
+            if raw and raw.startswith(b"\xff\xd8") and len(raw) <= 4 * 1024**2:
+                return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+    scale = min(2.25, (4_000_000 / max(1, rect.get_area())) ** .5)
+    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+    raw = pix.tobytes("jpeg", jpg_quality=90)
+    return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def _scan_blocks(page, images, info, drawings, filename, page_idx, warnings):
+    uri = page_image(page, images, info, drawings)
+    text, warning = ocr_pdf_page(page)
+    common = dict(filename=filename, page=page_idx, avg_font_size=10.0, is_bold=False,
+                  bbox=tuple(page.rect), pdf_layout=True)
+    blocks = [dict(common, text="", element_kind="figure", image_data=uri,
+                   review_reason="Image-only PDF page. Check the original before using OCR text.")]
+    if text:
+        blocks[0]["source_only"] = True
+        blocks.append(dict(common, text=text, element_kind="ocr_text"))
+    else:
+        warnings.append(f"Page {page_idx} has no text layer. The original page image is available for review. "
+                        "Handwriting recognition is unavailable. Use Preview original to review or transcribe it.")
+    if warning and warning not in warnings:
+        warnings.append(warning)
+    return blocks
+
+
+def extract_pdf(file_bytes: bytes | os.PathLike, filename: str = "document.pdf", page_budget=None, progress=None) -> dict:
     """
     Extract rich page-aware blocks, detected tables, vector/raster figures, equations,
     typography hints, reading order, and scanned-page images.
@@ -489,7 +528,8 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
     font_sizes: list[float] = []
 
     try:
-        doc = fitz.open(stream=file_bytes, filetype="pdf")
+        doc = (fitz.open(file_bytes, filetype="pdf") if isinstance(file_bytes, os.PathLike)
+               else fitz.open(stream=file_bytes, filetype="pdf"))
     except Exception:
         return {
             "ok": False,
@@ -521,53 +561,58 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
                     doc.close()
                     return {"ok": False, "error": f"PDF page limit exceeded for '{filename}': {page_count} pages > {_budget} allowed.", "elements": [], "warnings": []}
 
-        work_budget = None
-        _wb_raw = os.environ.get("RESEARCH_PDF_WORK_UNITS")
-        if _wb_raw is not None:
-            try:
-                work_budget = int(_wb_raw)
-            except (TypeError, ValueError):
-                work_budget = None
+        # Normal pages each get a unit, plus a shared allowance for oversized
+        # media, numerous objects and dense vector pages. Keep explicit operator limits.
+        setting = os.getenv("RESEARCH_PDF_WORK_UNITS", "auto")
+        work_budget = int(setting) if setting.isdigit() else doc.page_count * 4 + 32
         work_used = 0
-
+        image_chars = 0
+        image_limit = int(os.getenv("RESEARCH_JOB_RESULT_MB", "16")) * 1024**2
         pages_for_layout: list[tuple[float, float, list[dict]]] = []
-        image_count = 0
-        table_count = 0
-        scanned_pages = 0
+        image_count = table_count = scanned_pages = 0
 
         for page_idx, page in enumerate(doc, start=1):
-            try:
-                page_units = max(1, int(round((float(page.rect.width) * float(page.rect.height)) / 500000.0)))
-            except Exception:
-                page_units = 1
-            try:
-                for _img in (page.get_images(full=True) or []):
-                    page_units += 1
-            except Exception:
-                pass
-            if work_budget is not None:
-                if work_used + page_units > work_budget:
-                    doc.close()
-                    return {
-                        "ok": False,
-                        "error": (
-                            f"PDF processing budget exceeded for '{filename}': "
-                            f"page {page_idx} needs {page_units} work units, "
-                            f"only {max(0, work_budget - work_used)} remaining "
-                            f"(processing budget)."
-                        ),
-                        "elements": [],
-                        "warnings": [],
-                    }
-                work_used += page_units
+            if progress:
+                progress("Reading PDF", page=page_idx, pages=doc.page_count)
+            imgs = page.get_images(full=True) or []
+            area = page.rect.get_area()
+            pixels = sum(im[2] * im[3] for im in imgs)
+            work_used += max(1, round(area / 500000)) + (pixels + 3999999)//4000000 + len(imgs)//8
+            if work_used > work_budget or pixels > 64_000_000 or area > 12_000_000:
+                return {"ok":False, "error":f"PDF processing budget exceeded at page {page_idx}. "
+                        "Reduce the resolution of large images or split the PDF at this page.",
+                        "elements":[], "warnings":[]}
 
-            p_dict = page.get_text("dict") or {}
+            drawings = page.get_drawings() or []
+            work_used += len(drawings)//500
+            if work_used > work_budget:
+                return {"ok":False, "error":f"PDF processing budget exceeded at page {page_idx}. "
+                        "Simplify vector graphics or split the PDF here.", "elements":[], "warnings":[]}
+            page_text = _text_elements(page, page_idx, filename=filename, font_sizes=font_sizes)
+            img_infos = page.get_image_info() or []
+            if not page_text and (img_infos or drawings or page.first_annot):
+                # An image-only page can also be made of tiles or pen strokes.
+                # Keep one visual, never a second copy of every component.
+                image_count += len(img_infos)
+                scanned_pages += 1
+                try:
+                    blocks = _scan_blocks(page, imgs, img_infos, drawings, filename, page_idx, warnings)
+                except Exception:
+                    return {"ok":False, "error":f"Could not preserve page {page_idx}. Re-save the PDF and retry.",
+                            "elements":[], "warnings":[]}
+                image_chars += len(blocks[0]["image_data"])
+                if image_chars > image_limit:
+                    return {"ok":False, "error":f"Page images exceed the result budget at page {page_idx}. "
+                            "Split the PDF here or use a searchable PDF.", "elements":[], "warnings":[]}
+                pages_for_layout.append((float(page.rect.width), float(page.rect.height), blocks))
+                fitz.TOOLS.store_shrink(100)
+                continue
             page_text_blocks: list[dict] = []
             page_table_blocks: list[dict] = []
             table_rects: list[fitz.Rect] = []
 
             # 1. Extract tables first so prose inside table cells is not duplicated
-            if hasattr(page, "find_tables"):
+            if drawings and hasattr(page, "find_tables"):
                 try:
                     found_tabs = page.find_tables()
                     for tab in getattr(found_tabs, "tables", []):
@@ -607,7 +652,7 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
 
             # 2. Extract text blocks, splitting horizontally separated column fragments
             page_text_blocks = [
-                tb for tb in _text_elements(page, page_idx, filename=filename, font_sizes=font_sizes)
+                tb for tb in page_text
                 if not any(
                     (tr & fitz.Rect(tb["bbox"])).get_area() > max(1.0, fitz.Rect(tb["bbox"]).get_area()) * 0.55
                     for tr in table_rects
@@ -615,7 +660,6 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
             ]
 
             # 2b. Protect horizontal-rule academic tables & boxed algorithms
-            drawings = page.get_drawings() or []
             glyphs_cache = None
 
             def get_glyphs():
@@ -743,7 +787,8 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
 
             # 3. Extract vector drawing figures and pair with figure captions
             try:
-                img_infos = page.get_image_info(xrefs=True) or []
+                if img_infos:
+                    img_infos = page.get_image_info(xrefs=True) or []
             except Exception:
                 img_infos = []
             valid_raster_rects = []
@@ -829,7 +874,6 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
                 page_text_blocks = [tb for i, tb in enumerate(page_text_blocks) if i not in consumed_text_ids]
 
             # 4. Embedded raster images / OCR fallback for image-only pages
-            imgs = page.get_images(full=True) or []
             if imgs:
                 image_count += len(imgs)
             existing_fig_rects = [fitz.Rect(fb["bbox"]) for fb in page_figure_blocks if fb.get("bbox")]
@@ -842,9 +886,6 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
                 ph_px = int(inf.get("height") or 0)
                 # Ignore tiny UI/CC badge icons (e.g., 9x12pt icons)
                 if rrect.is_empty or rrect.width < 36 or rrect.height < 28 or (pw_px and ph_px and (pw_px < 48 or ph_px < 48)):
-                    continue
-                # Ignore full-page scanned images (handled by OCR fallback below when no text layer exists)
-                if not page_text_blocks and rrect.width >= page.rect.width * 0.85 and rrect.height >= page.rect.height * 0.85:
                     continue
                 if any((tr & rrect).get_area() > max(1.0, rrect.get_area()) * 0.45 for tr in table_rects):
                     continue
@@ -917,50 +958,12 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
 
             page_blocks = [*page_text_blocks, *page_table_blocks, *page_figure_blocks]
 
-            page_area = max(1, page.rect.get_area())
-            full_page_image = any(fitz.Rect(block["bbox"]).get_area() >= 0.65 * page_area
-                                  for block in page_figure_blocks if block.get("bbox"))
-            if imgs and not page_text_blocks and not page_table_blocks and (not page_blocks or full_page_image):
-                scanned_pages += 1
-                ocr_txt, ocr_warn = ocr_pdf_page(page)
-                if ocr_txt:
-                    for figure in page_figure_blocks:
-                        if fitz.Rect(figure["bbox"]).get_area() >= 0.65 * page_area:
-                            figure["source_only"] = True
-                    page_blocks.append({
-                        "text": ocr_txt,
-                        "filename": filename,
-                        "page": page_idx,
-                        "avg_font_size": 11.0,
-                        "is_bold": False,
-                        "bbox": (0.0, 0.0, float(page.rect.width), float(page.rect.height)),
-                        "element_kind": "ocr_text",
-                        "pdf_layout": True,
-                    })
-                else:
-                    try:
-                        dpi = max(1, min(144, int(72 * (4_000_000 / page_area) ** 0.5)))
-                        png_bytes = page.get_pixmap(dpi=dpi).tobytes("png")
-                        img_uri = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
-                    except Exception:
-                        img_uri = ""
-                    page_blocks = [{
-                        "text": "",
-                        "filename": filename,
-                        "page": page_idx,
-                        "avg_font_size": 10.0,
-                        "is_bold": False,
-                        "bbox": (0.0, 0.0, float(page.rect.width), float(page.rect.height)),
-                        "element_kind": "figure",
-                        "image_data": img_uri,
-                        "review_reason": "Image-only PDF page; reliable OCR text was unavailable.",
-                        "pdf_layout": True,
-                    }] if img_uri else page_figure_blocks
-                    warnings.append(
-                        f"Page {page_idx} has no text layer (image-only); preserved as page image for review."
-                    )
-                if ocr_warn and ocr_warn not in warnings:
-                    warnings.append(ocr_warn)
+            image_chars += sum(len(b.get("image_data") or "") for b in page_blocks)
+            if image_chars > image_limit:
+                return {"ok":False, "error":f"Figures exceed the result budget at page {page_idx}. "
+                        "Split the PDF here or compress embedded images.", "elements":[], "warnings":[]}
+            if imgs:
+                fitz.TOOLS.store_shrink(100)
 
             # Split inline "Abstract: <content>" before layout classification so
             # separate_publication_material sees "Abstract" as opening_y.
@@ -1119,10 +1122,12 @@ def extract_pdf(file_bytes: bytes, filename: str = "document.pdf", page_budget=N
             "ok": True,
             "filename": filename,
             "text": "\n\n".join(p["text"] for p in pages_list if p["text"]),
-            "pages": len(pages_list) or doc.page_count,
+            "pages": doc.page_count,
             "pages_list": pages_list,
             "elements": elements,
             "metadata": {
+                "pdf_type": "image-only" if scanned_pages == doc.page_count else "mixed" if scanned_pages else "digital",
+                "image_only_pages": scanned_pages,
                 "title": doc_title,
                 "byline": doc_byline,
                 "pdf_layout": True,

@@ -27,13 +27,15 @@ PYTHONUNBUFFERED=1
 NODE_VERSION=24.15.0
 PYTHON_VERSION=3.11.9
 RESEARCH_REQUIRE_JOBS=1
-MAX_UPLOAD_MB=12
-MAX_UPLOAD_FILES=4
-RESEARCH_MAX_PDF_PAGES=24
-RESEARCH_PDF_WORK_UNITS=32
-MAX_SESSIONS=4
-RESEARCH_JOB_MEMORY_MB=300
+MAX_UPLOAD_MB=50
+MAX_UPLOAD_FILES=20
+RESEARCH_MAX_PDF_PAGES=100
+RESEARCH_PDF_WORK_UNITS=auto
+MAX_SESSIONS=20
+RESEARCH_JOB_MEMORY_MB=250
 RESEARCH_SERVICE_MEMORY_MB=430
+RESEARCH_JOB_RESULT_MB=16
+SESSION_TTL_SECONDS=3600
 MALLOC_ARENA_MAX=2
 RLE_CPU_THREADS=1
 STRUCTURA_SEMANTIC_CPU_THREADS=1
@@ -53,7 +55,13 @@ Enter these three values in Render's environment settings. Replace the example o
 
 If the frontend URL is unknown, use the Render origin initially. Update CORS and restart once the production Vercel domain is assigned. No database migration is needed for the existing working project.
 
-One Gunicorn worker owns the job/session store. A single monitored subprocess handles upload, import, structuring and server-side export. Other document operations share admission control. Health checks, polling and cancellation remain available. The memory thresholds are decimal MB. The monitor samples parser RSS and combined service usage, including the web process and Linux cgroup usage where available. Sampling cannot guarantee protection against a sudden allocation. Use smaller batches after a 413. Wait for the current operation after a 429. Retry after startup or a 503. A restart clears in-memory jobs.
+One Gunicorn worker owns the job/session store. A single monitored subprocess handles upload, import, structuring, manuscript preview, analysis, Ask, Plan and server-side export. Other document operations share admission control. Health checks, polling and cancellation remain available. The memory thresholds are decimal MB. The monitor samples parser RSS and combined service usage, including the web process and Linux cgroup usage where available. Sampling cannot guarantee protection against a sudden allocation. Use smaller batches after a 413. Wait for the current operation after a 429. Retry after startup or a 503. A restart invalidates server jobs and temporary sessions. Save important documents in the browser or export them.
+
+Check the deployed limits under `/api/health` after changing settings. The 50 MiB limit covers file bytes and the 100-page PDF budget spans the batch. Text is limited to 500,000 extracted characters including source boundaries. The adaptive per-PDF budget uses page area, embedded pixels and drawing density. A 16 MiB serialized result and 32 MiB export ceiling still apply. An image-heavy PDF can reach those ceilings before the page limit. The editor's Word conversion returns base64 within the export ceiling. Template uploads and individual inline images retain separate safeguards.
+
+The parser reuses eligible full-page JPEGs and renders composites at bounded resolution. Image-only pages remain reviewable. Use Preview original to check OCR or transcribe handwriting. The browser retains up to 20 originals totaling 50 MiB per project subject to storage availability. The five-document browser library is independent of the 20 server upload sessions. Token-protected results use private temporary disk storage. Sessions expire after an hour of inactivity or earlier under capacity pressure, with least recently accessed sessions removed first.
+
+Run `python -m unittest discover -s tests -p test_capacity.py` locally. Run the worker budget tests in a fresh Python process, separately from in-process research tests that load the optional model in the web process. Point `STRUCTURA_SEMANTIC_MODEL_DIR` at an empty directory during the model-free release check if local weights are installed. Render needs no model override. Before raising limits on another service, check the peak worker and total service metrics under realistic input. To roll back, redeploy the previous release on Render and Vercel and restore its environment values. The previous manual profile used 12 MiB, four files, four sessions, 24 PDF pages, 32 work units and a 390 MB job guard. For a Git rollback use `git revert <capacity-commit>` on the release branch and push the revert. Do not roll back the database.
 
 The repo excludes local weights. The default deployment uses local fallback processing without downloading models during startup. Check `capabilities.bge_available` and `tesseract_available` before relying on optional semantic or server OCR features. Validate memory again before provisioning any weights.
 

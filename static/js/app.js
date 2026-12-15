@@ -119,9 +119,9 @@ function escapeHtml(str) {
 
 function renderSourceImage(block) {
   const src = block.image_data || '';
-  if (!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)) return '';
+  if (!/^data:image\/(?:png|jpeg|jpg);base64,[A-Za-z0-9+/]+={0,2}$/.test(src)) return '';
   const alt = block.caption_text || block.content_type?.replaceAll('_', ' ') || 'Source visual';
-  return `<img src="${src}" alt="${escapeHtml(alt)}" style="max-width:100%;max-height:320px;">`;
+  return `<img loading="lazy" decoding="async" src="${src}" alt="${escapeHtml(alt)}" style="max-width:100%;max-height:320px;">`;
 }
 
 /* ── Main App Controller ──────────────────────────────────────── */
@@ -1401,7 +1401,10 @@ const APP = (() => {
   function setDocumentText(text, files = [], meta = null) {
     rawDocText = text || '';
     if (meta?.append) {
-      queuedSourceBlocks = [...queuedSourceBlocks, ...meta.blocks];
+      const offset = [...currentBlocks, ...queuedSourceBlocks].reduce((n,b) => Math.max(n, Number(b.source_index) || 1), 0);
+      queuedSourceBlocks = [...queuedSourceBlocks, ...meta.blocks.map(block => ({
+        ...block, source_index:offset + (Number(block.source_index) || 1),
+      }))];
       switchRightTabByName('mapping');
     } else if (meta?.blocks) {
       currentBlocks = meta.blocks;
@@ -1590,7 +1593,7 @@ const APP = (() => {
     structuring = true;
     showLoading('Preparing uploaded research…');
     try {
-      const blocks = input.map(block => ({ ...block, id: 'added-' + crypto.randomUUID() }));
+      const blocks = input.map((block,position) => ({ ...block, position, id: 'added-' + crypto.randomUUID() }));
       const result = await AI.structureResearch({ mode:'auto', template_id:structuringTemplate()?.id || 'general', blocks });
       if (!await VERSIONS.save('Before adding research', {silent:true})) return;
       const incoming = new DOMParser().parseFromString(result.assembled_html, 'text/html');

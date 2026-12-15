@@ -98,7 +98,7 @@ const EXPORT = (() => {
 
     try {
       const resp = await fetch(window.RESEARCH_WORKFLOW?.url('/api/export/pdf') || '/api/export/pdf', {
-        method: 'POST',
+        method: 'POST', signal: AbortSignal.timeout(110000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, format, html, options, layout_config })
       });
@@ -141,7 +141,7 @@ const EXPORT = (() => {
 
     try {
       const resp = await fetch(window.RESEARCH_WORKFLOW?.url('/api/export/docx') || '/api/export/docx', {
-        method: 'POST',
+        method: 'POST', signal: AbortSignal.timeout(110000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, format, html, options, layout_config })
       });
@@ -154,7 +154,6 @@ const EXPORT = (() => {
       showToast('✅ DOCX downloaded!', 'success');
       return true;
     } catch (err) {
-      console.error('DOCX export error:', err);
       showToast('❌ DOCX export failed: ' + err.message, 'error');
       return false;
     }
@@ -561,7 +560,7 @@ ${body}
     showToast('⏳ Generating RTF…', 'info');
     try {
       const response = await fetch(window.RESEARCH_WORKFLOW?.url('/api/export/rtf') || '/api/export/rtf', {
-        method: 'POST',
+        method: 'POST', signal: AbortSignal.timeout(110000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: getDocTitle(),

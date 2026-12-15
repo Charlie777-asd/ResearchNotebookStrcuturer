@@ -985,6 +985,9 @@
         setWorkflowProgress(message || (percentage === undefined ? 'Starting extraction…' : 'Uploading files…'), percentage);
       }, options);
       const failed = (data.files || []).filter(f => f.status !== 'ok');
+      if (data.files?.some(f => f.metadata?.image_only_pages)) {
+        showToast('Pages without text were preserved as images. Handwriting needs manual review. Choose Preview original to review or transcribe.', 'warning');
+      }
       if (failed.length) showToast(failed.map(f => f.filename + ' — ' + f.error).join(' · '), 'warning');
       return (data.files || []).filter(f => f.status === 'ok').map(f => ({
         name: f.filename,
@@ -1022,6 +1025,7 @@
       try {
         const { previewPDF } = await import('/static/js/pdf-preview.mjs');
         await previewPDF(source.original, (text, page) => {
+          if (source.blocks.some(block => block.page === page && block.text?.trim() === text.trim())) return;
           const later = source.blocks.findIndex(block => block.page > page);
           source.blocks.splice(later < 0 ? source.blocks.length : later, 0, {
             text, page, filename: source.name, content_type: 'ocr_text',
@@ -1391,7 +1395,7 @@
             const r = await fetch(window.RESEARCH_WORKFLOW?.url('/api/extract-blocks') || '/api/extract-blocks', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ text: pasted }),
+              signal: AbortSignal.timeout(90000), body: JSON.stringify({ text: pasted }),
             });
             const data = await r.json();
             if (!r.ok) throw new Error(data.error || 'Extraction failed');
@@ -1432,7 +1436,7 @@
           setWorkflowProgress('Preparing the editor…');
           if (gwStructuredResult?._needsReassemble) {
             const r = await fetch(window.RESEARCH_WORKFLOW?.url('/api/assemble-document') || '/api/assemble-document', {
-              method: 'POST',
+              method: 'POST', signal: AbortSignal.timeout(110000),
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 template_id: gwStructuredResult.template_id,
@@ -1500,13 +1504,18 @@
         if (gwBusy || !files?.length) return;
         setWorkflowProgress('Uploading files…');
         try {
+          const originals = gwSourceFiles.map(source=>source.original).filter(Boolean);
+          const combined = [...originals, ...files];
+          if (combined.length > 20 || combined.reduce((n,file)=>n+file.size,0) > 50 * 1024**2)
+            throw new Error('Choose up to 20 files totaling 50 MiB per document.');
           const sources = await uploadFilesBatch(files, options);
           gwSourceFiles.push(...sources);
           gwResultSignature = '';
           renderStep1Queued();
           renderStep2Extracted();
           rememberWorkflow();
-          showToast(`Added ${sources.length} file(s)`, 'success');
+          if (!sources.some(source=>source.metadata?.image_only_pages) && sources.length === files.length)
+            showToast(`Added ${sources.length} file(s)`, 'success');
           document.getElementById('gwRetryFiles').hidden = true;
         } catch (err) {
           document.getElementById('gwRetryFiles').hidden = false;

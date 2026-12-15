@@ -1068,7 +1068,10 @@ async function bridge(content, signal) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal, body,
     });
     if (!response.ok) {
-      const error = new Error('The document conversion failed');
+      const message = response.status === 413
+        ? 'The Word conversion reached its size or memory limit. Reduce large images and retry from your saved source.'
+        : 'The document conversion failed. Your saved source is available to retry.';
+      const error = new Error(message);
       error.status = response.status;
       throw error;
     }

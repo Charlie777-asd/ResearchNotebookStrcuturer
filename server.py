@@ -58,7 +58,8 @@ from research_engine.intelligence.keyword_extractor import extract_keywords
 from research_engine.intelligence.summarizer import extractive_summarize
 from research_engine.preprocessing.language_metadata import extract_document_metadata
 from research_engine.structuring.reference_mapper import analyze_references
-from research_jobs import ParseJobs, service_memory_bytes
+from research_jobs import ANALYSIS_ROUTES, ParseJobs, service_memory_bytes, session_key
+from pathlib import Path
 from research_engine.config import BGE_ONNX_PATH, BGE_TOKENIZER_PATH
 
 
@@ -113,8 +114,13 @@ def log_api_start():
         route = request.url_rule.rule
         if route in {"/api/upload-multi", "/api/import-document", "/api/import-template", "/api/structure-research"}:
             return _job_rejected("Use the background job endpoint for this operation.", 409)
-        if route.startswith("/api/export/"):
-            return _supervised_export(route.removeprefix("/api/"))
+        kind = route.removeprefix("/api/")
+        if kind.startswith("export/") or kind in ANALYSIS_ROUTES:
+            if kind in ANALYSIS_ROUTES:
+                ceiling = int(os.getenv("RESEARCH_SERVICE_MEMORY_MB", "0")) * 1000000
+                if ceiling and service_memory_bytes() + 64000000 >= ceiling:
+                    return _job_rejected("Service memory limit reached. Retry shortly.", 503)
+            return _supervised_request(kind)
         if route.startswith(("/api/jobs/", "/api/events/", "/api/pulse/")) or route == "/api/ai-dock/ask/cancel":
             return
         if not PARSE_JOBS.start_foreground():
@@ -153,14 +159,49 @@ def add_security_headers(response):
 # ── Configuration ────────────────────────────────────────────────────────────
 MAX_UPLOAD_MB          = int(os.environ.get("MAX_UPLOAD_MB", "50"))
 MAX_UPLOAD_FILES       = int(os.environ.get("MAX_UPLOAD_FILES", "20"))
-MAX_SESSIONS           = int(os.environ.get("MAX_SESSIONS", "100"))
+MAX_SESSIONS           = int(os.environ.get("MAX_SESSIONS", "20"))
 SESSION_TTL_SEC        = int(os.environ.get("SESSION_TTL_SECONDS", "3600"))
 MAX_SESSION_CHARS      = int(os.environ.get("MAX_SESSION_CHARS", "500000"))
 MAX_PROMPT_INPUT_CHARS = int(os.environ.get("MAX_PROMPT_INPUT_CHARS", "120000"))
 
 ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "md", "rtf", "csv", "html", "htm"}
 
-app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
+# Multipart boundaries are not document bytes. Enforce the exact combined
+# file limit during staging and leave a small, bounded allowance for framing.
+UPLOAD_BYTES = MAX_UPLOAD_MB * 1024**2
+app.config["MAX_CONTENT_LENGTH"] = UPLOAD_BYTES + 128 * 1024
+app.config["MAX_FORM_PARTS"] = max(32, MAX_UPLOAD_FILES + 4)
+
+
+def processing_response(payload):
+    if os.getenv("RESEARCH_JOB_WORKER") != "1":
+        return jsonify(payload)
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
+    return Response(encoder.iterencode(payload), mimetype="application/json")
+
+
+def draft_response(draft, body):
+    # Only clients that still hold the exact input bytes opt in. Never replace
+    # a modified image, generated figure, or an ambiguous duplicate block ID.
+    if body.get("reuse_input_images") is True and isinstance(body.get("blocks"), list):
+        inputs = body["blocks"]
+        indices = {b.get("id"): i for i, b in enumerate(inputs) if isinstance(b.get("id"), str)}
+        if len(indices) == len(inputs):
+            for block in draft.get("blocks", []):
+                index = indices.get(block.get("id"))
+                if index is not None and block.get("image_data") and block["image_data"] == inputs[index].get("image_data"):
+                    block.pop("image_data")
+                    block["input_image_index"] = index
+    return processing_response(draft)
+
+
+def staged_pdf(file, ext):
+    # Only use the worker-owned file handle, never a client-supplied filename.
+    if ext == "pdf" and os.getenv("RESEARCH_JOB_WORKER") == "1":
+        name = getattr(file.stream, "name", None)
+        if isinstance(name, str):
+            return Path(name)
+    return None
 
 
 class UploadValidationError(ValueError):
@@ -185,7 +226,7 @@ def handle_bad_request(error):
 def read_json_object():
     from research_engine.request_validation import parse_json_object
     try:
-        return parse_json_object(request.get_data(cache=True))
+        return parse_json_object(request.get_data(cache=os.getenv("RESEARCH_JOB_WORKER") != "1"))
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
 
@@ -252,6 +293,11 @@ class BoundedSessionStore:
         """Return (session_dict, error_reason)."""
         if not session_id:
             return None, "Missing session_id"
+        if isinstance(session_id, str) and session_id.startswith("job-"):
+            if not isinstance(session_token, str) or not session_token:
+                return None, "Unauthorized session access"
+            session = PARSE_JOBS.load_session(session_key(session_id, session_token))
+            return (session, None) if session else (None, "Session not found or expired")
         now = time.time()
         with self._lock:
             self._purge_expired_locked(now)
@@ -380,12 +426,16 @@ def extract_text_from_file(f, page_budget=None) -> dict:
         )
 
     extraction_start = time.monotonic()
-    content_bytes = f.read()
-    event("extraction.start", format=ext, size_bytes=len(content_bytes))
+    staged = staged_pdf(f, ext)
+    content_bytes = staged or f.read()
+    size = staged.stat().st_size if staged else len(content_bytes)
+    event("extraction.start", format=ext, size_bytes=size)
+    if ext in {"txt", "md", "csv"} and size > 4 * MAX_SESSION_CHARS + 4:
+        raise UploadValidationError("Text source exceeds the session budget. Split it into smaller files.", status_code=413)
     if hasattr(f, 'seek'):
         f.seek(0)
 
-    if not content_bytes or len(content_bytes) == 0:
+    if not size:
         raise UploadValidationError(f"Uploaded file '{filename}' is empty.", status_code=400)
 
     warnings: list[str] = []
@@ -393,7 +443,8 @@ def extract_text_from_file(f, page_budget=None) -> dict:
     file_metadata: dict = {}
 
     if ext == "pdf":
-        res = extract_pdf(content_bytes, filename=filename, page_budget=page_budget)
+        res = extract_pdf(content_bytes, filename=filename, page_budget=page_budget,
+                          progress=app.config.get("RESEARCH_JOB_PROGRESS"))
         if not res.get("ok"):
             raise UploadValidationError(res.get("error") or f"Could not parse PDF '{filename}'.", status_code=400)
         text = res["text"]
@@ -427,7 +478,7 @@ def extract_text_from_file(f, page_budget=None) -> dict:
         raise UploadValidationError(f"No readable text could be extracted from '{filename}'.", status_code=400)
 
     word_count = len(re.findall(r'\w+', text))
-    event("extraction.complete", since=extraction_start, format=ext, size_bytes=len(content_bytes), pages=pages)
+    event("extraction.complete", since=extraction_start, format=ext, size_bytes=size, pages=pages)
 
     return {
         "filename": filename,
@@ -629,6 +680,10 @@ def health():
         "status": "ok", "configured": True, "engine": engine, "model": engine,
         "external_ai_required": False, "request_id": getattr(g, "request_id", None),
         "tesseract_available": is_tesseract_available(),
+        "limits": {"upload_mib": MAX_UPLOAD_MB, "files": MAX_UPLOAD_FILES,
+                   "pdf_pages": int(os.getenv("RESEARCH_MAX_PDF_PAGES", "100")),
+                   "sessions": MAX_SESSIONS, "worker_mb": int(os.getenv("RESEARCH_JOB_MEMORY_MB", "390")),
+                   "result_mib": int(os.getenv("RESEARCH_JOB_RESULT_MB", "16"))},
         "pulse": {"configured": pulse, "enabled": pulse, "status": "enabled" if pulse else "disabled"},
         "capabilities": {"engine": engine, "active": semantic, "bge_available": semantic,
                          "cpu_threads": int(os.getenv("RLE_CPU_THREADS", "2"))},
@@ -640,6 +695,14 @@ def health():
 #   reserve(kind) -> stage files as source-{i} + input.json -> start(job)
 #   (spawns the research_job_worker subprocess; the parent thread only polls
 #   result.json/status.json and terminates the job). Status is token-gated.
+
+def _session_auth():
+    # Preserve header > body > cookie precedence. Forward only a valid token,
+    # over private worker stdin, never the complete cookie/header collection.
+    def valid(value):
+        return value if value and re.fullmatch(r"[\w-]{1,128}", value, re.ASCII) else ""
+    return valid(request.headers.get("X-Session-Token")), valid(request.cookies.get("researchai_session_token"))
+
 
 def _job_accepted(job):
     event("job.accepted", kind=job.kind)
@@ -673,6 +736,7 @@ def _stage_files(kind, field):
         PARSE_JOBS.abandon(job)
         return None, _job_rejected(f"Too many files. Maximum allowed per upload is {MAX_UPLOAD_FILES}.")
     manifest = []
+    total_size = 0
     for index, upload in enumerate(files):
         filename = sanitize_upload_filename(getattr(upload, "filename", ""))
         ext = os.path.splitext(filename)[1].lower().strip(".")
@@ -685,6 +749,10 @@ def _stage_files(kind, field):
             with open(job.path / staged, "wb") as handle:
                 upload.save(handle)
                 size = handle.tell()
+            total_size += size
+            if total_size > UPLOAD_BYTES:
+                PARSE_JOBS.abandon(job)
+                return None, _job_rejected(f"Choose files totaling at most {MAX_UPLOAD_MB} MiB.", 413)
         except OSError:
             event("job.staging_failed", level=logging.ERROR, exc=True, kind=kind)
             PARSE_JOBS.abandon(job)
@@ -750,10 +818,13 @@ def jobs_structure():
     if job is None:
         return _job_rejected("Job in progress", 429)
     try:
-        body = request.get_data(cache=False)
-        if not isinstance(json.loads(body), dict):
+        # Keep untrusted JSON parsing in the limited worker. A second full
+        # deserialization in the web process doubled peak memory on image jobs.
+        import shutil
+        with (job.path / "input.json").open("wb") as output:
+            shutil.copyfileobj(request.stream, output, length=65536)
+        if not (job.path / "input.json").stat().st_size:
             raise ValueError()
-        (job.path / "input.json").write_bytes(body)
     except (ValueError, RecursionError):
         PARSE_JOBS.abandon(job)
         return _job_rejected("Structure payload must be a JSON object.")
@@ -764,6 +835,7 @@ def jobs_structure():
     except Exception:
         PARSE_JOBS.abandon(job)
         raise
+    job.session_auth = _session_auth()
     PARSE_JOBS.start(job)
     return _job_accepted(job)
 
@@ -779,7 +851,9 @@ def jobs_result(job_id):
         return jsonify({"error": snap.get("error") or "Job result is not available yet.", "state": snap["state"]}), 409
     stream, status = opened
     event("job.result", kind=job.kind, status=status)
-    return Response(stream, status=status, mimetype="application/json")
+    from werkzeug.wsgi import wrap_file
+    return Response(wrap_file(request.environ, stream, buffer_size=65536), status=status,
+                    mimetype="application/json", direct_passthrough=True)
 
 
 @app.route("/api/upload-multi", methods=["POST"])
@@ -796,7 +870,7 @@ def upload_multi():
     merged_text = []
     total_words = 0
 
-    raw_max_pages = os.environ.get("RESEARCH_MAX_PDF_PAGES")
+    raw_max_pages = os.environ.get("RESEARCH_MAX_PDF_PAGES", "100")
     remaining_pdf_pages = None
     if raw_max_pages is not None:
         try:
@@ -804,12 +878,19 @@ def upload_multi():
         except (TypeError, ValueError):
             remaining_pdf_pages = None
 
+    image_chars = text_chars = 0
     for idx, f in enumerate(files, start=1):
         safe_name = sanitize_upload_filename(getattr(f, "filename", "unknown"))
         ext = os.path.splitext(safe_name)[1].lower().strip(".")
         try:
             budget = remaining_pdf_pages if ext == "pdf" else None
             result = extract_text_from_file(f, page_budget=budget)
+            image_chars += sum(len(b.get("image_data") or "") for b in result.get("elements", []))
+            text_chars += len(result["text"])
+            if image_chars > int(os.getenv("RESEARCH_JOB_RESULT_MB", "16")) * 1024**2:
+                return jsonify({"error":"Combined page images exceed the review budget. Upload fewer PDFs at once."}), 413
+            if text_chars > MAX_SESSION_CHARS:
+                return jsonify({"error":f"Text exceeds {MAX_SESSION_CHARS:,} characters. Split the source into batches."}), 413
             if ext == "pdf" and remaining_pdf_pages is not None:
                 remaining_pdf_pages = max(0, remaining_pdf_pages - int(result.get("pages") or 1))
             results.append({
@@ -851,7 +932,7 @@ def upload_multi():
                 "index": idx,
                 "filename": safe_name,
                 "status": "error",
-                "error": "Failed to extract text from file"
+                "error": "Could not read this file. Re-save it without encryption or try another format."
             })
         finally:
             f.close()
@@ -868,17 +949,18 @@ def upload_multi():
 
     source_blocks = extract_source_blocks(sources=sources_for_blocks)
 
-    session_id, session_token = SESSIONS.create({
-        "text": full_text,
-        "files": results,
-        "sources": sources_for_blocks,
-        "blocks": source_blocks,
-        "total_words": total_words,
-        "original_chars": original_chars,
-        "truncated": session_truncated,
-    })
+    worker = os.getenv("RESEARCH_JOB_WORKER") == "1"
+    if worker:
+        # The supervisor retains the completed result on disk, even after this
+        # worker exits. Do not retain another copy of all source images here.
+        session_id, session_token = "job-" + uuid.uuid4().hex, secrets.token_urlsafe(32)
+    else:
+        session_id, session_token = SESSIONS.create({
+            "text": full_text, "files": results, "blocks": source_blocks,
+            "total_words": total_words, "original_chars": original_chars, "truncated": False,
+        })
 
-    resp = jsonify({
+    resp = processing_response({
         "session_id": session_id,
         "session_token": session_token,
         "files": results,
@@ -890,6 +972,8 @@ def upload_multi():
         "merged_text": full_text,
         "merged_text_preview": full_text[:2000],
     })
+    if worker:
+        resp.session_cache_key = session_key(session_id, session_token)
     resp.set_cookie(
         "researchai_session_token",
         session_token,
@@ -1137,7 +1221,7 @@ def structure_research():
             assembled = preserve_document(template, blocks, title=title)
             assembled["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
             event("engine.preserved", since=t0, blocks=len(blocks), **classification_stats(assembled))
-            return jsonify(assembled)
+            return draft_response(assembled, body)
         event("engine.classifying", blocks=len(blocks))
         if mode == "manual":
             mapping_result = classify_source_blocks_manual(blocks, template)
@@ -1151,7 +1235,7 @@ def structure_research():
         event("engine.complete", since=t0, template=template_name(template_id),
               mode="manual" if mode == "manual" else "native", blocks=len(blocks),
               **classification_stats(assembled))
-        return jsonify(assembled)
+        return draft_response(assembled, body)
     except ValueError as e:
         event("engine.failed", level=logging.WARNING, exc=True)
         return jsonify({"error": str(e)}), 502
@@ -1243,14 +1327,16 @@ def import_document():
             "error": f"Unsupported file type '.{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}."
         }), 400
 
-    content_bytes = f.read()
+    staged = staged_pdf(f, ext)
+    content_bytes = staged or f.read()
+    size = staged.stat().st_size if staged else len(content_bytes)
     event("import.start", format=ext if ext in ALLOWED_EXTENSIONS or ext == "dotx" else "unsupported",
-          size_bytes=len(content_bytes))
+          size_bytes=size)
     try:
         f.close()
     except Exception:
         pass
-    if not content_bytes:
+    if not size:
         return jsonify({"error": f"Uploaded file '{filename}' is empty."}), 400
 
     warnings: list[str] = []
@@ -1265,6 +1351,10 @@ def import_document():
             return jsonify({"error": "python-docx is not installed on server for DOCX import."}), 503
         try:
             from docx.oxml.ns import qn
+            from research_engine.extraction.docx_extractor import _validate_docx_archive
+            archive_error = _validate_docx_archive(content_bytes, filename)
+            if archive_error:
+                return jsonify({"error": archive_error}), 400
             doc = DocxDocument(io.BytesIO(content_bytes))
 
             # Detect unsupported Word structures for explicit user warnings
@@ -1448,20 +1538,55 @@ def import_document():
         if not PDF_OK:
             return jsonify({"error": "PyMuPDF (fitz) is not installed on server for PDF import."}), 503
         try:
-            doc = fitz.open(stream=content_bytes, filetype="pdf")
+            from research_engine.extraction.pdf_extractor import page_image
+            doc = fitz.open(staged, filetype="pdf") if staged else fitz.open(stream=content_bytes, filetype="pdf")
+            if doc.needs_pass:
+                return jsonify({"error": "Unlock the encrypted PDF before importing it."}), 400
             pages = len(doc)
-            limit = int(os.environ.get("RESEARCH_MAX_PDF_PAGES", "0"))
+            limit = int(os.environ.get("RESEARCH_MAX_PDF_PAGES", "100"))
             if limit and pages > limit:
                 doc.close()
                 return jsonify({"error": f"PDF page limit exceeded. Import at most {limit} pages."}), 413
             warnings.append("PDF import preserves text paragraphs and page boundaries; complex multi-column layouts, fonts, and vector tables cannot be reconstructed 1:1.")
             page_texts = []
+            media_chars = 0
+            progress = app.config.get("RESEARCH_JOB_PROGRESS")
             for p_idx, page in enumerate(doc, start=1):
+                if progress:
+                    progress("Importing PDF", page=p_idx, pages=pages)
                 if p_idx > 1:
                     html_parts.append('<div class="page-break" contenteditable="false"><span class="page-break-label">Page Break</span></div>')
-                blocks = page.get_text("blocks")
+                blocks = page.get_text("blocks", flags=fitz.TEXTFLAGS_BLOCKS & ~fitz.TEXT_PRESERVE_IMAGES)
+                info = page.get_image_info()
+                if sum(b["width"] * b["height"] for b in info) > 64_000_000 or page.rect.get_area() > 12_000_000:
+                    return jsonify({"error": f"Reduce the resolution of PDF page {p_idx} before importing."}), 413
+                if not any(b[4].strip() for b in blocks) and (info or page.get_drawings() or page.first_annot):
+                    uri = page_image(page, page.get_images(full=True), info, page.get_drawings())
+                    media_chars += len(uri)
+                    if media_chars > int(os.getenv("RESEARCH_JOB_RESULT_MB", "16")) * 1024**2:
+                        return jsonify({"error": f"Page images exceed the import budget at page {p_idx}. Split here."}), 413
+                    html_parts.append(f'<p><img src="{uri}" alt="Source page {p_idx}"></p>')
+                    warnings.append(f"Page {p_idx} has no text layer. Preserved as an image. Handwriting recognition is unavailable.")
+                    fitz.TOOLS.store_shrink(100)
+                    continue
+                # Preserve raster figures alongside editable text in source order.
+                for image in info:
+                    clip = fitz.Rect(image["bbox"]) & page.rect
+                    if not clip.is_empty:
+                        blocks.append((*clip, None))
                 p_chunks = []
                 for blk in sorted(blocks, key=lambda b: (round(b[1], 1), round(b[0], 1))):
+                    if blk[4] is None:
+                        clip = fitz.Rect(blk[:4])
+                        scale = min(2, (4_000_000 / max(1, clip.get_area())) ** .5)
+                        raw = page.get_pixmap(matrix=fitz.Matrix(scale, scale), clip=clip).tobytes("jpeg", jpg_quality=90)
+                        uri = "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+                        media_chars += len(uri)
+                        if media_chars > int(os.getenv("RESEARCH_JOB_RESULT_MB", "16")) * 1024**2:
+                            return jsonify({"error": f"Figures exceed the import budget at page {p_idx}. Split here."}), 413
+                        html_parts.append(f'<p><img src="{uri}" alt="Figure from page {p_idx}"></p>')
+                        fitz.TOOLS.store_shrink(100)
+                        continue
                     txt = (blk[4] or "").strip() if len(blk) >= 5 else ""
                     if not txt:
                         continue
@@ -1472,9 +1597,13 @@ def import_document():
                     page_texts.append("\n\n".join(p_chunks))
                     source_pages.append({"page": p_idx, "text": page_texts[-1]})
             plain_text = "\n\n".join(page_texts)
-            doc.close()
+            if not plain_text and not media_chars:
+                return jsonify({"error":"PDF has no readable text or page images."}), 400
         except Exception:
             return jsonify({"error": f"Could not import PDF '{filename}'. The file may be corrupted or encrypted."}), 400
+        finally:
+            if "doc" in locals() and not doc.is_closed:
+                doc.close()
 
     else:
         raw_txt = ""
@@ -1531,10 +1660,10 @@ def import_document():
     source = {"filename": filename, "text": plain_text}
     if source_pages:
         source["pages_list"] = source_pages
-    event("import.extracted", pages=pages, size_bytes=len(content_bytes))
+    event("import.extracted", pages=pages, size_bytes=size)
     original_passages = extract_source_blocks(sources=[source]) if plain_text.strip() else []
 
-    return jsonify({
+    return processing_response({
         "filename": filename,
         "type": ext,
         "title": title,
@@ -3343,12 +3472,12 @@ def api_get_sample(sample_id):
         sources_meta = [{"name": f"{sample_id}_sample.{fmt}", "words": len(merged_text.split()), "chars": len(merged_text), "pages": 1, "type": fmt, "status": "ok"}]
 
     blocks = extract_source_blocks(sources=sources_for_blocks)
-    sid, token = SESSIONS.create({
-        "text": merged_text,
-        "files": [s["name"] for s in sources_meta],
-        "sources": sources_for_blocks,
-        "blocks": blocks,
-    })
+    payload = {"files": [s["name"] for s in sources_meta], "blocks": blocks}
+    if os.getenv("RESEARCH_REQUIRE_JOBS") == "1":
+        sid, token = "job-" + uuid.uuid4().hex, secrets.token_urlsafe(32)
+        PARSE_JOBS.cache_sample(session_key(sid, token), {**payload, "merged_text": merged_text})
+    else:
+        sid, token = SESSIONS.create({**payload, "text": merged_text})
     resp = jsonify({
         "sample": {
             "id": sample["id"],
@@ -3522,25 +3651,27 @@ def _build_rtf_bytes(title: str, html_body: str, layout_config=None) -> bytes:
     return "".join(parts).encode("ascii", errors="ignore")
 
 
-def _supervised_export(kind):
-    """Keep synchronous downloads while isolating rendering in the bounded parser."""
+def _supervised_request(kind):
+    """Keep synchronous API responses while isolating analysis and rendering."""
     import shutil
     from werkzeug.wsgi import wrap_file
     if not request.is_json:
-        return _job_rejected("Export requires a JSON document.", 415)
+        return _job_rejected("This operation requires a JSON document.", 415)
     job = PARSE_JOBS.reserve(kind)
     if job is None:
         return _job_rejected("Document processing is busy. Retry shortly.", 429)
     try:
         with (job.path / "input.json").open("wb") as output:
             shutil.copyfileobj(request.stream, output, length=65536)
-        opened = PARSE_JOBS.run_export(job)
+        if kind in ANALYSIS_ROUTES:
+            job.session_auth = _session_auth()
+        opened = PARSE_JOBS.run_sync(job)
     except Exception:
         if not job.finished:
             PARSE_JOBS.abandon(job)
         raise
     if opened is None:
-        return _job_rejected(job.error or "Export failed. Retry with a smaller document.",
+        return _job_rejected(job.error or "Processing failed. Retry with a smaller document.",
                              413 if job.error_code == "resource_limit" else 503)
     stream, status = opened
     response = Response(wrap_file(request.environ, stream), status=status,

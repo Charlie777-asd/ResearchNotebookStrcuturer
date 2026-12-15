@@ -25,19 +25,23 @@ services:
       - key: RESEARCH_REQUIRE_JOBS
         value: "1"
       - key: MAX_UPLOAD_MB
-        value: "12"
+        value: "50"
       - key: MAX_UPLOAD_FILES
-        value: "4"
+        value: "20"
       - key: RESEARCH_MAX_PDF_PAGES
-        value: "24"
+        value: "100"
       - key: RESEARCH_PDF_WORK_UNITS
-        value: "32"
+        value: "auto"
       - key: MAX_SESSIONS
-        value: "4"
+        value: "20"
       - key: RESEARCH_JOB_MEMORY_MB
-        value: "300"
+        value: "250"
       - key: RESEARCH_SERVICE_MEMORY_MB
         value: "430"
+      - key: RESEARCH_JOB_RESULT_MB
+        value: "16"
+      - key: SESSION_TTL_SECONDS
+        value: "3600"
       - key: MALLOC_ARENA_MAX
         value: "2"
       - key: RLE_CPU_THREADS

@@ -88,7 +88,7 @@ waitress-serve --host=127.0.0.1 --port=5050 --threads=8 wsgi:application
 gunicorn -w 1 --threads 8 -b 0.0.0.0:5050 --timeout 180 wsgi:application
 ```
 
-By default an upload is limited to 50 MB, 20 files, and 500,000 extracted characters. A request over the extracted-text limit is rejected so the user can submit smaller source batches. Upload sessions expire after one hour and require their session token.
+By default an upload is limited to 50 MiB, 20 files, and 500,000 extracted characters. A request over the extracted-text limit is rejected so the user can submit smaller source batches. Upload sessions expire after one hour and require their session token.
 
 The customizable DOCX, PDF, and RTF exports support tables and manual page breaks. Native Casual Docs export preserves Word equations in imported DOCX files. Equations cropped during PDF extraction remain images. LaTeX is a source export with inline bibliography text and image placeholders. Image-only PDF extraction depends on an optional server-side Tesseract installation.
 
@@ -153,6 +153,6 @@ See [the cross-format regression guide](REGRESSION.md) for browser checks and fo
 
 Render uses the Free web-service profile in `render.yaml` with one Gunicorn worker. Set `CORS_ORIGINS` to the exact frontend origin. Build the optional noncommercial Vercel frontend with `RESEARCH_API_ORIGIN` set to the HTTPS backend origin. The static build serves local PDF.js and loads English OCR only when requested. The browser sends documents to Render directly.
 
-Parsing jobs hold one slot and accept at most four files and 12 MiB per upload. The Render profile defaults to 24 PDF pages per job and applies an additional page-area and raster budget. The existing memory and timeout limits still apply. A job is disposable across restarts. The browser keeps the source for retries and for comparing uncertain equations. See [release preparation](RELEASE.md) for setup, limits and release gates.
+Parsing jobs share one slot and accept up to 20 files totaling 50 MiB. The Render profile allows 100 PDF pages per batch subject to adaptive complexity and a 16 MiB serialized result budget. The existing memory and timeout limits still apply. A job is disposable across restarts. The browser keeps the source for retries and for comparing uncertain equations. See [release preparation](RELEASE.md) for setup, limits and release gates.
 
 PyMuPDF is retained for source rendering and PDF export under **GNU AGPLv3**. STRUCTURA itself is licensed under **GNU AGPLv3** (see [`LICENSE`](LICENSE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)), with source code available at [GitHub](https://github.com/Charlie777-asd/ResearchNotebookStrcuturer). The Vercel Hobby plan is [personal/noncommercial](https://vercel.com/legal/terms). Set workspace billing controls or omit payment details on Render to prevent quota overages from producing charges.

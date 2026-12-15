@@ -1,7 +1,7 @@
 """Run Flask ingest and structuring handlers in an isolated worker subprocess.
 
 Protocol (owned by research_jobs.ParseJobs):
-  - Supervisor sends one JSON line per job on stdin: [absolute_folder, kind, request_id]
+  - Supervisor sends one JSON line per job on stdin: [absolute_folder, kind, request_id, session_auth]
   - For upload/import/template the supervisor has already staged the files in
     the folder and written input.json: [{"path": staged_name, "filename": orig}]
   - For structure the supervisor wrote the request body verbatim to input.json
@@ -20,6 +20,7 @@ import logging
 from observability import configure, correlation, event, request_id
 
 import psutil
+from research_jobs import ANALYSIS_ROUTES
 
 
 def _atomic_write(path, data: bytes):
@@ -64,7 +65,7 @@ def watch(parent_pid):
     threading.Thread(target=watch_parent, daemon=True).start()
 
 
-def run_job(folder, kind):
+def run_job(folder, kind, session_auth=()):
     path = Path(folder)
     started = time.monotonic()
 
@@ -77,6 +78,7 @@ def run_job(folder, kind):
 
     status = 500
     headers = {}
+    data = cache_key = None
     try:
         progress("Loading parser")
         from flask import request
@@ -111,27 +113,40 @@ def run_job(folder, kind):
                 finally:
                     for stream in streams:
                         stream.close()
-            elif kind == "structure" or kind.startswith("export/"):
-                progress("Formatting source blocks" if kind == "structure" else "Rendering export")
-                body = manifest.read_bytes()
-                with app.test_request_context(
-                    "/api/structure-research" if kind == "structure" else "/api/" + kind, method="POST", data=body, content_type="application/json", headers={"X-Request-Id":request_id.get()}
+            elif kind == "structure" or kind.startswith("export/") or kind in ANALYSIS_ROUTES:
+                progress("Rendering export" if kind.startswith("export/") else "Processing document")
+                request_headers = {"X-Request-Id":request_id.get()}
+                if session_auth:
+                    header, cookie = session_auth
+                    if header:
+                        request_headers["X-Session-Token"] = header
+                    if cookie:
+                        request_headers["Cookie"] = "researchai_session_token=" + cookie
+                with manifest.open("rb") as body, app.test_request_context(
+                    "/api/structure-research" if kind == "structure" else "/api/" + kind, method="POST", input_stream=body, content_length=manifest.stat().st_size, content_type="application/json", headers=request_headers
                 ):
                     response = app.full_dispatch_request()
             else:
                 raise ValueError(f"Unknown job kind '{kind}'")
 
         progress("Preparing result")
-        response.direct_passthrough = False
-        with response:
-            data = response.get_data()
-        limit = (32 if kind.startswith("export/") else int(os.environ.get("RESEARCH_JOB_RESULT_MB", "10"))) * 1024 * 1024
-        if len(data) > limit:
-            data = b'{"error":"The extracted document is too large. Split the source to preserve all content."}'
-            status = 413
-        else:
-            status = response.status_code
-            if kind.startswith("export/"):
+        export = kind.startswith("export/")
+        limit = (32 if export else int(os.environ.get("RESEARCH_JOB_RESULT_MB", "16"))) * 1024**2
+        status = response.status_code
+        with response, (path / "result.part").open("wb") as output:
+            for chunk in response.iter_encoded():
+                if output.tell() + len(chunk) > limit:
+                    action = "Export" if export else "Draft" if kind == "structure" else "Extracted text and images"
+                    data = json.dumps({"error": f"{action} exceeds the {limit // 1024**2} MiB result limit. "
+                                      "Compress embedded images or split the document. Your originals are unchanged."}).encode()
+                    status = 413
+                    break
+                output.write(chunk)
+        if data is None:
+            os.replace(path / "result.part", path / "result.json")
+            if status == 200:
+                cache_key = getattr(response, "session_cache_key", None)
+            if export or kind in ANALYSIS_ROUTES:
                 headers = {key: response.headers[key] for key in ("Content-Type", "Content-Disposition")
                            if key in response.headers}
     except Exception:
@@ -144,8 +159,9 @@ def run_job(folder, kind):
         headers = {}
 
     try:
-        _atomic_write(path / "result.json", data)
-        write_json(path / "status.json", {"status": status, "headers": headers})
+        if data is not None:
+            _atomic_write(path / "result.json", data)
+        write_json(path / "status.json", {"status": status, "headers": headers, "session": cache_key})
     except OSError:
         event("worker.failed", level=logging.ERROR, exc=True, since=started)
         raise
@@ -160,13 +176,14 @@ def serve(parent_pid):
             continue
         try:
             folder, kind, *ids = json.loads(line)
-            if kind not in ("template", "upload", "import", "structure", "export/pdf", "export/docx", "export/rtf"):
+            if kind not in ANALYSIS_ROUTES and kind not in ("template", "upload", "import", "structure", "export/pdf", "export/docx", "export/rtf"):
                 raise ValueError()
             request_id.set(correlation(ids[0] if ids else None))
         except (ValueError, TypeError):
             event("worker.invalid_input", level=logging.WARNING)
             continue
-        run_job(folder, kind)
+        run_job(folder, kind, ids[1] if len(ids) > 1 else ())
+        del ids, line
 
 
 if __name__ == "__main__":
