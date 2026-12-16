@@ -1,0 +1,18 @@
+ResearchAI citation manager
+
+Citation.js core, BibTeX and RIS parsers, and the CSL adapter are MIT-licensed.
+Source: https://github.com/citation-js/citation-js
+The Citation.js copyright and MIT notice accompany this distribution.
+
+The APA and Vancouver styles from the Citation Style Language project retain
+their original contributors, copyright and license metadata. They are provided
+under Creative Commons Attribution-ShareAlike 3.0 Unported.
+Project: https://citationstyles.org/
+Style source: https://github.com/citation-style-language/styles
+License: https://creativecommons.org/licenses/by-sa/3.0/
+
+Original Developer: Frank Bennett. citeproc-js copyright 2009–2019 Frank Bennett.
+The unmodified citeproc-js engine is redistributed under the Common Public
+Attribution License 1.0 option. Original source and license:
+https://github.com/zotero/citeproc-js
+https://opensource.org/license/cpal-1-0

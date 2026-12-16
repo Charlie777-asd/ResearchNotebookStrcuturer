@@ -1,0 +1,17 @@
+[DEMONSTRATION SAMPLE DATA — Hybrid Solar-Wind Microgrid Dispatch Optimization]
+
+Abstract: This paper presents a rolling-horizon mixed-integer linear optimization controller for hybrid solar-wind battery microgrids that lowers peak diesel backup fuel cost by 22.4% annually.
+
+Index Terms: Microgrid dispatch, renewable forecasting, linear programming, battery storage.
+
+I. Introduction: Variable photovoltaic irradiance and wind ramps create frequency instability in off-grid rural feeders, increasing costly diesel generator cycling.
+
+III. Methodology: We formulate the net load balance objective min sum(c_d * P_d(t) + c_b * P_deg(t)) subject to battery state-of-charge bounds 20% <= SoC(t) <= 90% over 15-minute intervals.
+
+IV. Experimental Setup: Simulations executed using 12-month NREL meteorological irradiance datasets across a 500 kW PV array and 2 MWh LFP battery bank.
+
+V. Results: Against rule-based hysteresis control, our optimizer cut curtailment from 14.8% to 3.9% and reduced average daily LCOE by 18.6% across 365 simulated days.
+
+VII. Conclusion: In conclusion, predictive dispatch significantly extends storage lifespan and reduces emissions. Future work will embed stochastic wind scenarios.
+
+[1] L. Zhang and P. Roy, 'Optimal Microgrid Dispatch under Renewable Uncertainty,' IEEE Trans. Smart Grid, vol. 15, pp. 112-124, 2024.

@@ -1,0 +1,122 @@
+:root {
+  --forest: #29483E;
+  --forest-hover: #203B32;
+  --ink: #292E2B;
+  --stone: #716E64;
+  --ivory: #FFFCF6;
+  --parchment: #F3EFE6;
+  --sage: #DCE5D9;
+  --edge: #DCD5C8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 300px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--ivory);
+  color: var(--ink);
+}
+
+.ext-card {
+  padding: 14px;
+}
+
+.ext-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ext-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--forest);
+  color: var(--ivory);
+  font-weight: 700;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ext-title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.ext-sub {
+  font-size: 11px;
+  color: var(--stone);
+}
+
+.ext-status {
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  background: var(--parchment);
+  border: 1px solid var(--edge);
+  color: var(--forest);
+  margin-bottom: 10px;
+}
+
+.ext-status.ok {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #065f46;
+}
+
+.ext-status.warn {
+  background: rgba(217, 160, 48, 0.14);
+  border-color: rgba(217, 160, 48, 0.45);
+  color: #785a28;
+}
+
+.ext-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ext-btn {
+  padding: 8px 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.ext-btn-primary {
+  background: var(--forest);
+  color: var(--ivory);
+}
+
+.ext-btn-primary:hover {
+  background: var(--forest-hover);
+}
+
+.ext-btn-ghost {
+  background: var(--parchment);
+  color: var(--forest);
+  border-color: var(--edge);
+}
+
+.ext-btn-ghost:hover {
+  background: var(--sage);
+}
+
+.ext-note {
+  margin: 10px 0 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--stone);
+}
+
+.ext-btn:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.ext-btn:disabled { opacity: .6; cursor: default; }

@@ -45,10 +45,10 @@ const TREE = (() => {
     const header = document.createElement('div');
     header.style.cssText = 'padding:8px 4px 12px;display:flex;align-items:center;justify-content:space-between;';
     header.innerHTML = `
-      <span style="font-size:12px;font-weight:600;color:var(--text-muted);">
-        ${analysis?.document_type || 'Research Document'}
+      <span style="font-size:12px;font-weight:600;color:var(--col-text-muted);">
+        ${escapeHtml(analysis?.document_type || 'Research Document')}
       </span>
-      <span class="badge badge-accent">${completion}% complete</span>`;
+      <span class="badge badge-accent">${Number(completion) || 0}% complete</span>`;
     container.appendChild(header);
 
     // Section items
@@ -62,10 +62,11 @@ const TREE = (() => {
     const missing = analysis?.missing_sections || [];
     if (missing.length > 0) {
       const alert = document.createElement('div');
-      alert.style.cssText = 'margin-top:12px;padding:8px 10px;background:var(--warning-light);border-radius:var(--radius);border-left:3px solid var(--warning);';
+      alert.style.cssText = 'margin-top:12px;padding:8px 10px;background:rgba(245,158,11,0.1);border-radius:var(--radius-sm);border-left:3px solid var(--col-warning);';
+      const escapedMissing = missing.slice(0, 5).map(m => escapeHtml(String(m))).join(', ');
       alert.innerHTML = `
-        <div style="font-size:10px;font-weight:700;color:var(--warning);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:4px;">Missing Sections (${missing.length})</div>
-        <div style="font-size:11px;color:var(--text-muted);">${missing.slice(0,5).join(', ')}${missing.length > 5 ? ` +${missing.length - 5} more` : ''}</div>`;
+        <div style="font-size:10px;font-weight:700;color:var(--col-warning);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:4px;">Missing Sections (${missing.length})</div>
+        <div style="font-size:11px;color:var(--col-text-muted);">${escapedMissing}${missing.length > 5 ? ` +${missing.length - 5} more` : ''}</div>`;
       container.appendChild(alert);
     }
   }
@@ -105,10 +106,10 @@ const TREE = (() => {
     const content = document.createElement('div');
     content.style.cssText = 'flex:1;min-width:0;';
     content.innerHTML = `
-      <div style="font-size:12px;font-weight:${present ? '600' : '400'};color:${present ? 'var(--text)' : 'var(--text-light)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-        ${section.icon} ${section.label}
+      <div style="font-size:12px;font-weight:${present ? '600' : '400'};color:${present ? 'var(--col-text)' : 'var(--col-text-light)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+        ${escapeHtml(section.icon)} ${escapeHtml(section.label)}
       </div>
-      ${present && wordCount > 0 ? `<div style="font-size:10px;color:var(--text-light);margin-top:1px;">${wordCount} words · ${confidence}% confidence</div>` : ''}`;
+      ${present && wordCount > 0 ? `<div style="font-size:10px;color:var(--col-text-light);margin-top:1px;">${Number(wordCount) || 0} words · ${Number(confidence) || 0}% confidence</div>` : ''}`;
 
     // AI suggestion badge
     if (data?.suggestions?.length > 0) {
@@ -141,25 +142,55 @@ const TREE = (() => {
     return node;
   }
 
-  function scrollToSection(sectionId, nodeEl) {
-    // Update active state
+  function renderTemplateSections(template, assignments = {}) {
+    const container = document.getElementById('structureTree');
+    const compEl = document.getElementById('structureCompletion');
+    if (!container || !template) return;
+    container.innerHTML = '';
+
+    const sections = template.sections || [];
+    const filled = sections.filter(s => (assignments[s.id] || []).length > 0).length;
+    const pct = sections.length ? Math.round((filled / sections.length) * 100) : 0;
+    if (compEl) compEl.textContent = `${filled}/${sections.length} (${pct}%)`;
+
+    sections.forEach(sec => {
+      const count = (assignments[sec.id] || []).length;
+      const present = count > 0;
+      const node = document.createElement('div');
+      node.className = `tree-node ${present ? 'present' : 'missing'}`;
+      node.setAttribute('role', 'treeitem');
+      node.dataset.sectionId = sec.id;
+      node.title = sec.description || sec.label;
+
+      const dot = document.createElement('span');
+      dot.className = `tree-node-indicator ${present ? 'present' : (sec.required ? 'missing' : 'partial')}`;
+
+      const lbl = document.createElement('span');
+      lbl.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      lbl.textContent = sec.label;
+
+      const badge = document.createElement('span');
+      badge.className = 'tree-node-pct';
+      badge.textContent = present ? `${count} blk` : (sec.required ? 'Req' : 'Opt');
+
+      node.appendChild(dot);
+      node.appendChild(lbl);
+      node.appendChild(badge);
+      node.onclick = () => scrollToSection(sec.id, node, sec.label);
+      container.appendChild(node);
+    });
+  }
+
+  function scrollToSection(sectionId, nodeEl, label = '') {
     document.querySelectorAll('.tree-node').forEach(n => n.classList.remove('active'));
     if (nodeEl) nodeEl.classList.add('active');
     activeSection = sectionId;
 
-    // Find heading in editor
-    const editor = document.getElementById('editorContent');
-    if (!editor) return;
-    const headings = editor.querySelectorAll('h1, h2, h3, h4');
-    for (const h of headings) {
-      if (h.textContent.toLowerCase().includes(sectionId.replace(/_/g, ' ')) ||
-          h.textContent.toLowerCase().includes(sectionId.replace(/_review/i, ' Review'))) {
-        h.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        h.style.background = 'var(--highlight)';
-        setTimeout(() => { h.style.background = ''; }, 2000);
-        return;
-      }
+    if (window.CASUAL_DOCS?.isActive()) {
+      window.CASUAL_DOCS.navigate(sectionId, '', label || sectionId.replace(/_/g, ' '));
+      return;
     }
+
   }
 
   function renderDefault() {
@@ -171,7 +202,7 @@ const TREE = (() => {
       container.appendChild(node);
     });
     const more = document.createElement('div');
-    more.style.cssText = 'font-size:11px;color:var(--text-light);text-align:center;padding:8px;';
+    more.style.cssText = 'font-size:11px;color:var(--col-text-light);text-align:center;padding:8px;';
     more.textContent = `+${SECTIONS.length - 10} more sections`;
     container.appendChild(more);
   }
@@ -179,5 +210,6 @@ const TREE = (() => {
   function getSections() { return SECTIONS; }
   function getAnalysis() { return analysisData; }
 
-  return { render, renderDefault, getSections, getAnalysis, scrollToSection };
+  return { render, renderDefault, renderTemplateSections, getSections, getAnalysis, scrollToSection };
 })();
+window.TREE = TREE;

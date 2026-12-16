@@ -1,0 +1,11 @@
+[DEMONSTRATION SAMPLE DATA — Urban Stormwater Drainage Overflow Risk Assessment]
+
+In this study, we evaluate real-time ultrasonic water-level telemetry and rainfall-runoff tipping thresholds to predict urban stormwater manhole surcharge across 18 catchment nodes.
+
+In recent years, intense convective cloudbursts have overwhelmed undersized gravity storm sewers built for historical 10-year return periods, triggering street flash flooding.
+
+We installed LoRaWAN radar level gauges spaced every 350 m along Main Collector Trunk B, sampling water column depth at 60-second intervals and calibrating SCS curve numbers from soil cores.
+
+Across 24 storm events between May and October, peak flow depth reached 2.4 m and early surcharge alerts fired 27 minutes ahead of surface overflow with 91.2% recall.
+
+In conclusion, sub-minute culvert telemetry provides actionable flood lead time for municipal pumping crews.

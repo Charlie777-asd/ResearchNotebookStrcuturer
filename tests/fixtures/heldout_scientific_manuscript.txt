@@ -1,0 +1,50 @@
+Low-Cost Electrochemical Nitrate Sensor for Agricultural Runoff Monitoring
+
+Abstract
+Excess nitrate in agricultural runoff threatens drinking-water sources and aquatic ecosystems. This study develops a low-cost electrochemical nitrate sensor and evaluates it against laboratory ion chromatography. The finalized sensor achieved 94.6% sensitivity and 91.2% specificity across 1,280 field samples, with a response time of 11.5 s and a limit of detection of 0.42 mg/L. The sensor cost was 38 USD per unit, substantially below the 1,450 USD cost of the reference instrument.
+
+Keywords
+nitrate sensing, electrochemical sensor, agricultural runoff, water quality, limit of detection
+
+1. Introduction
+Agricultural runoff transports nitrate from fertilized fields into rivers and reservoirs. Conventional monitoring relies on grab samples and laboratory analysis, which delays detection of short pollution events. In recent years, low-cost electrochemical sensors have emerged as a promising alternative, but their field accuracy and durability remain uncertain.
+
+2. Related Work
+Previous studies have evaluated potentiometric and amperometric nitrate sensors in controlled laboratory conditions. These studies report strong calibration performance but rarely quantify specificity against interfering ions such as chloride and sulfate. Earlier field trials also seldom report response time and unit cost together.
+
+3. Materials and Methods
+3.1 Sensor design
+The sensor uses a copper-modified carbon paste electrode. The measured current is converted to nitrate concentration using
+
+I = k * C + b
+
+where I is the measured current, C is the nitrate concentration, k is the calibration slope, and b is the baseline offset. The electrode was polished before each measurement session.
+
+3.2 Sample collection and partitioning
+A total of 1,540 runoff samples were collected from twelve agricultural sites. After excluding 260 samples with insufficient volume or visible contamination, 1,280 samples remained. The cleaned samples were partitioned into calibration (60%), validation (20%), and test (20%) sets by site to prevent leakage.
+
+3.3 Evaluation procedure
+Each sample was measured with the electrochemical sensor and with laboratory ion chromatography. Sensitivity, specificity, response time, limit of detection, and unit cost were recorded for every batch. Interference tests used chloride and sulfate solutions at 10, 50, and 100 mg/L.
+
+4. Results
+Table 1 summarizes the field performance of the finalized sensor and the reference method. The table reports sensitivity, specificity, response time, and unit cost for each method.
+
+Table 1. Field performance of the finalized sensor and reference method.
+| Method | Sensitivity (%) | Specificity (%) | Response Time (s) | Unit Cost (USD) |
+| Electrochemical sensor | 94.6 | 91.2 | 11.5 | 38 |
+| Ion chromatography | 98.1 | 97.4 | 900 | 1450 |
+
+The finalized sensor achieved 94.6% sensitivity and 91.2% specificity across 1,280 field samples. Its response time was 11.5 s and its limit of detection was 0.42 mg/L. The sensor cost was 38 USD per unit. Chloride interference increased the measured concentration by 8.3% at 100 mg/L, whereas sulfate interference was not significant.
+
+5. Discussion
+The comparative findings indicate that the low-cost sensor approaches laboratory accuracy while reducing cost and response time by orders of magnitude. A limitation is that the sensor was not evaluated in freezing conditions, and long-term drift beyond six months was not tested. The study therefore provides no experimental evidence for winter deployment or multi-year durability.
+
+6. Conclusion
+In conclusion, the electrochemical sensor offers a practical low-cost option for nitrate monitoring in agricultural runoff. Future work should evaluate winter deployment and multi-year durability.
+
+References
+[1] World Health Organization, "Nitrate and Nitrite in Drinking-water," WHO Guidelines, Geneva, 2016.
+[2] J. Davis et al., "Field Evaluation of Electrochemical Nitrate Sensors," Environmental Science and Technology, vol. 52, 2018.
+[3] L. Zhang et al., "Interference Effects of Chloride on Nitrate Detection," Sensors and Actuators B, 2020.
+
+Note to self: return the borrowed multimeter to the lab technician on Friday.

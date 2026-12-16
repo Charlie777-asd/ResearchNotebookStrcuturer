@@ -1,0 +1,13 @@
+[DEMONSTRATION SAMPLE DATA — Outpatient Clinic Electronic Health Record Queue Migration Case Study]
+
+Executive Summary: Migrating a synchronous monolithic appointment scheduler to an idempotent event-driven queue eliminated double-booking race conditions and cut median check-in wait times by 41%.
+
+1. Background & Context: Metro East Outpatient Clinic processes 1,100 daily patient check-ins across 14 examination wings running a legacy on-premise monolithic PHP portal.
+
+2. Problem Statement: Peak Monday morning traffic triggered database lock contention and HTTP 504 timeouts whenever lab order polling overlapped with reception scheduling.
+
+3. Intervention & Methodology: We introduced a transactional outbox pattern backed by PostgreSQL LISTEN/NOTIFY and Redis worker queues using blue-green shadow traffic replay over 3 weeks.
+
+4. Observations & Findings: Production telemetry across 30,000 check-ins recorded zero double-bookings, p99 API latency falling from 4,200 ms to 145 ms, and 99.98% queue uptime.
+
+6. Conclusion: In conclusion, decoupling bursty check-in writes via an idempotent outbox resolved peak contention with minimal downtime.

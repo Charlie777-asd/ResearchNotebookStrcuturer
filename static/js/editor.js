@@ -1,436 +1,367 @@
-/**
- * editor.js — Rich Text Editor Engine
- * AI Research Workspace
- */
-
+/** Content import utilities and workspace commands for the native editor. */
 const EDITOR = (() => {
-  let findMatches = [];
-  let findIndex = 0;
-  let lastRange = null;
-  let currentHighlightColor = '#FFF8E7';
-  let undoStack = [];
-  let redoStack = [];
-  let autoSaveTimer = null;
+  const get = id => document.getElementById(id);
+  const active = () => window.CASUAL_DOCS?.isActive() ? window.CASUAL_DOCS : null;
+  let staged = { html: '<p></p>', options: {} };
+  let stagedText = '';
+  let footer;
+  let savedSelection;
+  let launched = false;
 
-  // ── Init ─────────────────────────────────────────────────────
-  function init() {
-    const content = document.getElementById('editorContent');
-    if (!content) return;
+  const ALLOWED_TAGS = new Set([
+    'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+    'P', 'BR', 'HR', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'STRIKE',
+    'SUB', 'SUP', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'CODE',
+    'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD',
+    'SPAN', 'DIV', 'MARK', 'A', 'IMG'
+  ]);
+  const ALLOWED_ATTRS = new Set([
+    'href', 'src', 'alt', 'title', 'class', 'style', 'width', 'height', 'id',
+    'contenteditable', 'colspan', 'rowspan', 'target', 'rel',
+    'data-block-id', 'data-source', 'data-page', 'data-section', 'data-missing-section', 'data-section-id', 'data-document-title', 'data-author', 'data-span',
+    'data-bbox', 'data-source-crop', 'data-keep-next', 'data-keep-lines', 'data-figure-caption', 'data-formula', 'data-source-footer', 'data-algorithm-line', 'data-line-number'
+  ]);
 
-    // Placeholder behavior
-    content.addEventListener('focus', () => {
-      if (content.innerHTML.trim() === '') {
-        content.innerHTML = '';
+  function sanitizeHtml(dirtyHtml) {
+    if (typeof dirtyHtml !== 'string' || !dirtyHtml.trim()) return '';
+    if (typeof DOMParser === 'undefined') return escapeHtml(dirtyHtml);
+
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(dirtyHtml, 'text/html');
+
+    function cleanNode(node) {
+      const children = Array.from(node.childNodes);
+      for (const child of children) {
+        if (child.nodeType === Node.COMMENT_NODE) {
+          child.remove();
+          continue;
+        }
+        if (child.nodeType !== Node.ELEMENT_NODE) continue;
+
+        const tag = child.tagName.toUpperCase();
+        if (!ALLOWED_TAGS.has(tag)) {
+          if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'LINK', 'META'].includes(tag)) {
+            child.remove();
+          } else {
+            cleanNode(child);
+            const frag = doc.createDocumentFragment();
+            while (child.firstChild) frag.appendChild(child.firstChild);
+            child.replaceWith(frag);
+          }
+          continue;
+        }
+
+        for (const attr of Array.from(child.attributes)) {
+          const name = attr.name.toLowerCase();
+          const val = attr.value || '';
+          if (name.startsWith('on') || !ALLOWED_ATTRS.has(name)) {
+            child.removeAttribute(attr.name);
+            continue;
+          }
+          if (name === 'href') {
+            const trimmed = val.trim().toLowerCase();
+            if (!(trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('mailto:') || trimmed.startsWith('#'))) {
+              child.removeAttribute('href');
+            }
+          }
+          if (name === 'id' && !/^ra_[a-f0-9]{32}$/.test(val)) child.removeAttribute('id');
+          if (name === 'src') {
+            const trimmed = val.trim();
+            const lower = trimmed.toLowerCase();
+            const safeImgData = /^data:image\/(png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=]+$/i.test(trimmed);
+            if (!(lower.startsWith('http://') || lower.startsWith('https://') || safeImgData)) {
+              child.removeAttribute('src');
+            }
+          }
+          if (name === 'style') {
+            const lower = val.toLowerCase();
+            if (lower.includes('expression(') || lower.includes('javascript:') || lower.includes('url(')) {
+              child.removeAttribute('style');
+            }
+          }
+        }
+        if (tag === 'A' && child.getAttribute('target') === '_blank') {
+          child.setAttribute('rel', 'noopener noreferrer');
+        }
+        cleanNode(child);
       }
-    });
+    }
 
-    // Keyboard shortcuts
-    content.addEventListener('keydown', handleKeydown);
-    content.addEventListener('input', onInput);
-    content.addEventListener('mouseup', onSelectionChange);
-    content.addEventListener('keyup', onSelectionChange);
-
-    // Auto-save
-    content.addEventListener('input', () => {
-      clearTimeout(autoSaveTimer);
-      autoSaveTimer = setTimeout(() => {
-        VERSIONS.autosave();
-        updateWordCount();
-        updateOutline();
-      }, 2000);
-    });
-
-    // Paste — strip rich formatting from external sources
-    content.addEventListener('paste', (e) => {
-      e.preventDefault();
-      const text = e.clipboardData.getData('text/plain');
-      document.execCommand('insertText', false, text);
-    });
-
-    // Initial word count
-    updateWordCount();
+    cleanNode(doc.body);
+    return doc.body.innerHTML;
   }
 
-  function handleKeydown(e) {
-    const content = document.getElementById('editorContent');
-    // Ctrl/Cmd shortcuts
-    if ((e.ctrlKey || e.metaKey)) {
-      switch(e.key.toLowerCase()) {
-        case 'b': e.preventDefault(); format('bold'); break;
-        case 'i': e.preventDefault(); format('italic'); break;
-        case 'u': e.preventDefault(); format('underline'); break;
-        case 'f': e.preventDefault(); toggleFindBar(); break;
-        case 'z': e.preventDefault(); e.shiftKey ? redo() : undo(); break;
-        case 'y': e.preventDefault(); redo(); break;
-        case 's': e.preventDefault(); VERSIONS.autosave(); showToast('✅ Saved', 'success'); break;
+  function formatInlineMarkdown(escapedLine) {
+    return escapedLine
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*(.+?)\*/g, '<em>$1</em>');
+  }
+
+  function markdownToHtml(md) {
+    if (typeof md !== 'string' || !md.trim()) return '';
+
+    const codeBlocks = [];
+    let normalized = md.replace(/\r\n/g, '\n');
+    normalized = normalized.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, _lang, code) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push(`<pre class="code-block"><code>${escapeHtml(code.trimEnd())}</code></pre>`);
+      return `\n@@CODEBLOCK_${idx}@@\n`;
+    });
+
+    const lines = normalized.split('\n');
+    const htmlParts = [];
+    let inUl = false;
+    let inOl = false;
+
+    const closeLists = () => {
+      if (inUl) { htmlParts.push('</ul>'); inUl = false; }
+      if (inOl) { htmlParts.push('</ol>'); inOl = false; }
+    };
+
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        closeLists();
+        continue;
+      }
+
+      const cbMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
+      if (cbMatch) {
+        closeLists();
+        htmlParts.push(codeBlocks[parseInt(cbMatch[1], 10)] || '');
+        continue;
+      }
+
+      if (/^---+$/.test(trimmed)) {
+        closeLists();
+        htmlParts.push('<hr>');
+        continue;
+      }
+
+      const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (hMatch) {
+        closeLists();
+        const level = Math.min(4, hMatch[1].length);
+        htmlParts.push(`<h${level}>${formatInlineMarkdown(escapeHtml(hMatch[2]))}</h${level}>`);
+        continue;
+      }
+
+      const ulMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+      if (ulMatch) {
+        if (inOl) { htmlParts.push('</ol>'); inOl = false; }
+        if (!inUl) { htmlParts.push('<ul>'); inUl = true; }
+        htmlParts.push(`<li>${formatInlineMarkdown(escapeHtml(ulMatch[1]))}</li>`);
+        continue;
+      }
+
+      const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+      if (olMatch) {
+        if (inUl) { htmlParts.push('</ul>'); inUl = false; }
+        if (!inOl) { htmlParts.push('<ol>'); inOl = true; }
+        htmlParts.push(`<li>${formatInlineMarkdown(escapeHtml(olMatch[1]))}</li>`);
+        continue;
+      }
+
+      closeLists();
+      if (trimmed.startsWith('> ')) {
+        htmlParts.push(`<blockquote>${formatInlineMarkdown(escapeHtml(trimmed.slice(2)))}</blockquote>`);
+      } else {
+        htmlParts.push(`<p>${formatInlineMarkdown(escapeHtml(trimmed))}</p>`);
       }
     }
+    closeLists();
 
-    // Tab indentation
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      document.execCommand('insertHTML', false, '&nbsp;&nbsp;&nbsp;&nbsp;');
-    }
+    return sanitizeHtml(htmlParts.join('\n'));
   }
 
-  function onInput() {
-    const content = document.getElementById('editorContent');
-    // Save snapshot for undo (debounced)
-    undoStack.push(content.innerHTML);
-    if (undoStack.length > 100) undoStack.shift();
-    redoStack = [];
 
-    // Update word count
+  function setRawHTML(html, options = {}) {
+    staged = { html: sanitizeHtml(html), options };
+    const source = new DOMParser().parseFromString(staged.html, 'text/html');
+    stagedText = source.body.textContent;
+    savedSelection = undefined;
+    const opened = window.CASUAL_DOCS?.load(staged.html, staged.options);
     updateWordCount();
+    return opened;
   }
 
-  function onSelectionChange() {
-    updateToolbarState();
-    showAiButton();
+  function launch() {
+    // Only the FIRST launch consumes the staged document. retryEditor() calls
+    // start()->launch() on every init, and without this guard a recovery/
+    // `?start=project-*` load staged before the editor bundle arrives is
+    // re-loaded as an (already-opened) doc -- or worse, an empty staged doc
+    // overwrites the restored content. Once launched, later calls are no-ops
+    // (CASUAL_DOCS.retry() handles recovery of a failed open separately).
+    if (launched) return undefined;
+    launched = true;
+    return window.CASUAL_DOCS.load(staged.html, staged.options);
+  }
+  function discardStaged() { staged = { html: '', options: {} }; stagedText = ''; }
+  function getContent() { return active()?.html() ?? staged.html; }
+  function getText() { return active()?.text() ?? stagedText; }
+  function selection() { return active()?.selection() || {}; }
+  function saveSelection() { if (active()) savedSelection = active().selectionBookmark(); }
+  function restoreSelection() {
+    if (!active()) return false;
+    active().restoreBookmark(savedSelection);
+    return true;
+  }
+  function close(id) { window.APP.closeModal(id); }
+  function open(id) {
+    if (!active()) return;
+    saveSelection();
+    get(id)?.classList.add('open');
   }
 
-  // ── Formatting ───────────────────────────────────────────────
-  function format(command, value = null) {
-    document.execCommand(command, false, value);
-    document.getElementById('editorContent')?.focus();
-    updateToolbarState();
+  function updateWordCount() {
+    const text = getText().trim();
+    const words = (text.match(/[\p{L}\p{N}_]+/gu) || []).length;
+    if (get('wordCount')) get('wordCount').textContent = words.toLocaleString();
+    if (get('charCount')) get('charCount').textContent = text.length.toLocaleString();
+    const pages = active()?.pageCount();
+    const layout = window.APP?.getLayoutConfig();
+    if (get('statusPageInfo')) get('statusPageInfo').textContent = pages
+      ? `${pages} page${pages === 1 ? '' : 's'} · ${layout?.page?.size || 'A4'} · ${layout?.layout?.columns || 1} col` : '';
+    return words;
   }
 
-  function setHeading(tag) {
-    if (!tag) {
-      format('formatBlock', 'p');
-    } else {
-      format('formatBlock', tag);
+  function updateOutline() {
+    const outline = get('docOutline');
+    if (!outline) return;
+    const native = active();
+    const headings = native?.outline() || [];
+    if (headings.length === 0) {
+      outline.innerHTML = '<p class="empty-state">Apply a heading style to add it to the outline.</p>';
+      return;
     }
-    document.getElementById('headingSelect').value = tag;
-  }
 
-  function toggleHighlight() {
-    format('hiliteColor', currentHighlightColor);
-  }
-
-  function removeFormatting() {
-    format('removeFormat');
-    format('formatBlock', 'p');
-  }
-
-  function increaseIndent() { format('indent'); }
-  function decreaseIndent() { format('outdent'); }
-
-  function updateToolbarState() {
-    const cmds = ['bold', 'italic', 'underline', 'strikeThrough'];
-    cmds.forEach(cmd => {
-      const btn = document.getElementById(`tb-${cmd.toLowerCase().replace('strikethrough','strike')}`);
-      if (btn) btn.classList.toggle('active', document.queryCommandState(cmd));
+    outline.innerHTML = '';
+    const root = document.createElement('ul');
+    root.className = 'outline-list';
+    outline.appendChild(root);
+    const ancestors = [];
+    headings.forEach(h => {
+      while (ancestors.length && ancestors.at(-1).level >= h.level) ancestors.pop();
+      const parent = ancestors.at(-1);
+      if (parent && !parent.children) {
+        parent.children = document.createElement('ul');
+        parent.entry.appendChild(parent.children);
+      }
+      const entry = document.createElement('li');
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'outline-item';
+      item.setAttribute('data-level', String(h.level));
+      item.innerHTML = `<span class="outline-indicator" aria-hidden="true"></span><span>${escapeHtml(h.text)}</span>`;
+      item.onclick = () => {
+        if (!h.paraId || !native.scrollToParagraph(h.paraId)) native.navigate('', h.text);
+        window.APP?.closeMobilePanels?.();
+      };
+      entry.appendChild(item);
+      (parent?.children || root).appendChild(entry);
+      ancestors.push({ level: h.level, entry });
     });
   }
 
-  // ── Table Insert ─────────────────────────────────────────────
-  function insertTable() {
-    document.getElementById('tableModal')?.classList.add('open');
-  }
 
-  function confirmInsertTable() {
-    const rows = parseInt(document.getElementById('tableRows')?.value || '3');
-    const cols = parseInt(document.getElementById('tableCols')?.value || '3');
-    const caption = document.getElementById('tableCaption')?.value || '';
-
-    let html = '';
-    if (caption) {
-      html += `<p style="text-align:center;font-style:italic;font-size:10pt;margin-bottom:4px;">${escapeHtml(caption)}</p>`;
-    }
-    html += '<table>';
-    // Header row
-    html += '<tr>' + Array(cols).fill(0).map((_, i) => `<th>Column ${i + 1}</th>`).join('') + '</tr>';
-    // Data rows
-    for (let r = 0; r < rows - 1; r++) {
-      html += '<tr>' + Array(cols).fill(0).map(() => '<td>&nbsp;</td>').join('') + '</tr>';
-    }
-    html += '</table><p></p>';
-
-    restoreSelection();
-    format('insertHTML', html);
-    APP.closeModal('tableModal');
-    showToast('✅ Table inserted');
-  }
-
-  // ── Image Insert ─────────────────────────────────────────────
   function insertImage() {
+    if (!active()) return;
+    saveSelection();
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
-    input.onchange = (e) => {
-      const file = e.target.files[0];
+    input.accept = 'image/png,image/jpeg,image/gif,image/webp';
+    input.onchange = () => {
+      const file = input.files[0];
       if (!file) return;
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type) || file.size > 12 * 1024 * 1024) {
+        showToast('Choose a PNG, JPEG, GIF, or WebP image up to 12 MiB.', 'error');
+        return;
+      }
       const reader = new FileReader();
-      reader.onload = (ev) => {
-        const html = `<img src="${ev.target.result}" alt="Research figure" style="max-width:100%;border-radius:4px;margin:8px 0;" /><p></p>`;
-        restoreSelection();
-        format('insertHTML', html);
+      reader.onerror = () => showToast('The image could not be read.', 'error');
+      reader.onload = () => {
+        if (restoreSelection()) active().insertHTML(`<img src="${reader.result}" alt="${escapeHtml(file.name)}">`);
       };
       reader.readAsDataURL(file);
     };
     input.click();
   }
 
-  // ── Equation Insert ──────────────────────────────────────────
+  function confirmInsertTable() {
+    if (!restoreSelection()) return;
+    const rows = Math.max(1, Math.min(50, Number(get('tableRows').value) || 3));
+    const cols = Math.max(1, Math.min(20, Number(get('tableCols').value) || 3));
+    const caption = get('tableCaption').value.trim();
+    const headers = Array.from({length:cols}, (_, index) => `<th>Column ${index + 1}</th>`).join('');
+    const body = `<tr>${'<td>&nbsp;</td>'.repeat(cols)}</tr>`.repeat(rows - 1);
+    active().insertHTML(`${caption ? `<p><em>${escapeHtml(caption)}</em></p>` : ''}<table><tr>${headers}</tr>${body}</table>`);
+    close('tableModal');
+  }
+
   function insertEquation() {
-    document.getElementById('equationModal')?.classList.add('open');
-    const input = document.getElementById('equationInput');
-    if (input) {
-      input.addEventListener('input', () => {
-        const preview = document.getElementById('equationPreview');
-        if (preview) preview.textContent = input.value ? `[ ${input.value} ]` : '';
-      });
-    }
-  }
-
-  function confirmInsertEquation() {
-    const eq = document.getElementById('equationInput')?.value?.trim() || '';
-    if (!eq) return;
-    const html = `<span class="equation" style="font-family:var(--font-mono);background:var(--highlight);padding:2px 8px;border-radius:4px;font-size:11pt;border:1px solid var(--highlight-border);" contenteditable="false"> ${escapeHtml(eq)} </span>&nbsp;`;
-    restoreSelection();
-    format('insertHTML', html);
-    APP.closeModal('equationModal');
-    document.getElementById('equationInput').value = '';
-    showToast('✅ Equation inserted');
-  }
-
-  // ── Code Block ───────────────────────────────────────────────
-  function insertCodeBlock() {
-    const html = '<pre><code>// Paste your code here\n</code></pre><p></p>';
-    restoreSelection();
-    format('insertHTML', html);
-    showToast('✅ Code block inserted');
-  }
-
-  // ── Find & Replace ────────────────────────────────────────────
-  function toggleFindBar() {
-    const bar = document.getElementById('findBar');
-    if (!bar) return;
-    bar.classList.toggle('hidden');
-    if (!bar.classList.contains('hidden')) {
-      document.getElementById('findInput')?.focus();
-    }
-  }
-
-  function closeFindBar() {
-    document.getElementById('findBar')?.classList.add('hidden');
-    clearHighlights();
-  }
-
-  function clearHighlights() {
-    const content = document.getElementById('editorContent');
-    if (!content) return;
-    content.innerHTML = content.innerHTML.replace(/<mark class="find-highlight"[^>]*>(.*?)<\/mark>/gi, '$1');
-  }
-
-  function findAll() {
-    const term = document.getElementById('findInput')?.value?.trim();
-    if (!term) return [];
-    clearHighlights();
-    const content = document.getElementById('editorContent');
-    if (!content) return [];
-
-    const regex = new RegExp(escapeRegex(term), 'gi');
-    content.innerHTML = content.innerHTML.replace(regex, (match) =>
-      `<mark class="find-highlight" style="background:#FFF176;border-radius:2px;">${match}</mark>`
-    );
-    findMatches = Array.from(content.querySelectorAll('.find-highlight'));
-    updateFindCount();
-    return findMatches;
-  }
-
-  function findNext() {
-    const matches = findAll();
-    if (matches.length === 0) return;
-    findIndex = (findIndex + 1) % matches.length;
-    scrollToMatch(findIndex, matches);
-  }
-
-  function findPrev() {
-    const matches = findAll();
-    if (matches.length === 0) return;
-    findIndex = (findIndex - 1 + matches.length) % matches.length;
-    scrollToMatch(findIndex, matches);
-  }
-
-  function scrollToMatch(idx, matches) {
-    matches.forEach((m, i) => {
-      m.style.background = i === idx ? '#FF9800' : '#FFF176';
-    });
-    matches[idx]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    updateFindCount(idx, matches.length);
-  }
-
-  function updateFindCount(idx = 0, total = 0) {
-    const el = document.getElementById('findCount');
-    if (el) el.textContent = total > 0 ? `${idx + 1} of ${total}` : 'No results';
-  }
-
-  function replaceOne() {
-    const term = document.getElementById('findInput')?.value?.trim();
-    const replacement = document.getElementById('replaceInput')?.value || '';
-    if (!term) return;
-    const selected = window.getSelection();
-    if (selected && selected.focusNode) {
-      const node = selected.focusNode.parentElement;
-      if (node?.classList.contains('find-highlight')) {
-        node.replaceWith(document.createTextNode(replacement));
-        findAll();
-        showToast('✅ Replaced 1 occurrence');
-      }
-    }
-  }
-
-  function replaceAll() {
-    const term = document.getElementById('findInput')?.value?.trim();
-    const replacement = document.getElementById('replaceInput')?.value || '';
-    if (!term) return;
-    clearHighlights();
-    const content = document.getElementById('editorContent');
-    if (!content) return;
-    const regex = new RegExp(escapeRegex(term), 'gi');
-    const count = (content.innerHTML.match(regex) || []).length;
-    content.innerHTML = content.innerHTML.replace(regex, escapeHtml(replacement));
-    showToast(`✅ Replaced ${count} occurrence(s)`);
-  }
-
-  function escapeRegex(s) {
-    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-
-  // ── Undo / Redo ──────────────────────────────────────────────
-  function undo() {
-    const content = document.getElementById('editorContent');
-    if (!content || undoStack.length < 2) { document.execCommand('undo'); return; }
-    redoStack.push(undoStack.pop());
-    const prev = undoStack[undoStack.length - 1];
-    if (prev !== undefined) {
-      content.innerHTML = prev;
-      updateWordCount();
-    }
-  }
-
-  function redo() {
-    const content = document.getElementById('editorContent');
-    if (!content || redoStack.length === 0) { document.execCommand('redo'); return; }
-    const next = redoStack.pop();
-    content.innerHTML = next;
-    undoStack.push(next);
-    updateWordCount();
-  }
-
-  // ── Selection helpers ────────────────────────────────────────
-  function saveSelection() {
-    const sel = window.getSelection();
-    if (sel.rangeCount > 0) lastRange = sel.getRangeAt(0);
-  }
-
-  function restoreSelection() {
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    if (lastRange) sel.addRange(lastRange);
-  }
-
-  function getSelectedText() {
-    return window.getSelection()?.toString() || '';
-  }
-
-  // ── Word Count ───────────────────────────────────────────────
-  function updateWordCount() {
-    const content = document.getElementById('editorContent');
-    const el = document.getElementById('wordCount');
-    if (!content || !el) return;
-    const text = content.innerText || content.textContent || '';
-    const words = text.trim().split(/\s+/).filter(w => w.length > 0).length;
-    el.textContent = words.toLocaleString();
-    return words;
-  }
-
-  // ── AI Button on paragraph ───────────────────────────────────
-  function showAiButton() {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed) return;
+    if (!active()) return;
     saveSelection();
+    const equation = active().equationSelection();
+    get('equationInput').value = equation?.latex || '';
+    get('equationDisplay').checked = Boolean(equation?.display);
+    get('equationPreview').textContent = '';
+    open('equationModal');
+    get('equationInput').focus();
   }
 
-  // ── Document Outline ─────────────────────────────────────────
-  function updateOutline() {
-    const content = document.getElementById('editorContent');
-    const outline = document.getElementById('docOutline');
-    if (!content || !outline) return;
+  async function confirmInsertEquation() {
+    const latex = get('equationInput').value.trim();
+    if (!latex || !restoreSelection()) return;
+    try {
+      await active().insertEquation(latex, get('equationDisplay').checked);
+      close('equationModal');
+    } catch (error) { showToast(error.message, 'error'); }
+  }
 
-    const headings = content.querySelectorAll('h1, h2, h3');
-    if (headings.length === 0) {
-      outline.innerHTML = '<div style="font-size:13px;color:var(--text-muted);text-align:center;padding:16px 0;">Outline will appear as you write.</div>';
+  function insertHyperlink() {
+    if (!active()) return;
+    footer = active().footerLink();
+    get('linkTextInput').value = footer?.text || selection().selectedText || '';
+    get('linkTextInput').readOnly = Boolean(footer);
+    get('linkUrlInput').value = footer?.href || 'https://';
+    open('linkModal');
+  }
+
+  function confirmInsertHyperlink() {
+    if (!active()) return;
+    const url = get('linkUrlInput').value.trim();
+    if (!/^(https?:\/\/|mailto:)[^\s]+$/i.test(url)) {
+      showToast('Enter a valid HTTP, HTTPS, or email link.', 'error');
       return;
     }
-
-    outline.innerHTML = '';
-    headings.forEach((h, i) => {
-      const level = h.tagName.toLowerCase();
-      const item = document.createElement('button');
-      item.className = `outline-item ${level}`;
-      item.setAttribute('role', 'button');
-      item.innerHTML = `<div class="outline-indicator"></div>${escapeHtml(h.textContent.trim() || `Section ${i + 1}`)}`;
-      item.onclick = () => {
-        h.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        h.style.outline = '2px solid var(--accent)';
-        setTimeout(() => h.style.outline = '', 1500);
-      };
-      outline.appendChild(item);
-    });
-  }
-
-  // ── Set content from AI ──────────────────────────────────────
-  function setContent(html) {
-    const content = document.getElementById('editorContent');
-    if (!content) return;
-    // Convert markdown-like headings to HTML
-    let processed = html
-      .replace(/^## (.+)$/gm, '<h2>$1</h2>')
-      .replace(/^# (.+)$/gm, '<h1>$1</h1>')
-      .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*(.+?)\*/g, '<em>$1</em>')
-      .replace(/\n\n/g, '</p><p>')
-      .replace(/\n/g, '<br>');
-    content.innerHTML = `<p>${processed}</p>`;
-    updateWordCount();
-    updateOutline();
-    undoStack.push(content.innerHTML);
-  }
-
-  function appendContent(text) {
-    const content = document.getElementById('editorContent');
-    if (!content) return;
-    content.innerHTML += text;
-    updateWordCount();
-  }
-
-  function getContent() {
-    return document.getElementById('editorContent')?.innerHTML || '';
-  }
-
-  function getText() {
-    const content = document.getElementById('editorContent');
-    return content?.innerText || content?.textContent || '';
+    if (footer) {
+      if (!active().replaceFooterLink(footer.href, url)) return showToast('Select the footer link again.', 'error');
+    } else if (restoreSelection()) {
+      const label = get('linkTextInput').value.trim() || url;
+      active().insertHTML(`<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`);
+    }
+    close('linkModal');
   }
 
   return {
-    init,
-    format, setHeading, toggleHighlight, removeFormatting,
-    increaseIndent, decreaseIndent,
-    insertTable, confirmInsertTable,
-    insertImage,
-    insertEquation, confirmInsertEquation,
-    insertCodeBlock,
-    toggleFindBar, closeFindBar,
-    findNext, findPrev, replaceOne, replaceAll,
-    undo, redo,
-    setContent, appendContent, getContent, getText,
+    sanitizeHtml, markdownToHtml, launch, discardStaged, getContent, getText, setRawHTML,
+    setMarkdownContent: (text, options) => setRawHTML(markdownToHtml(text), options),
+    getCleanHTML: () => active()?.html(true) ?? '',
+    getSelectedText: () => selection().selectedText || '',
+    getSavedSelectionText: () => selection().selectedText || '',
+    getCurrentParagraphText: () => selection().paragraphText || '',
+    getCurrentSectionText: () => active()?.sectionText() || '',
+    saveSelection, restoreSelection, clearSavedSelection: () => { savedSelection = undefined; },
+    insertAiResult: (text, mode) => active()?.insert(text, mode === 'append-section' ? 'append' : mode),
     updateWordCount, updateOutline,
-    saveSelection, restoreSelection, getSelectedText
+    undo: () => active()?.undo(), redo: () => active()?.redo(),
+    setZoom: value => active()?.zoom(value),
+    insertImage, insertTable: () => open('tableModal'), confirmInsertTable,
+    insertEquation, confirmInsertEquation, insertHyperlink, confirmInsertHyperlink,
+    insertPageBreak: () => active()?.insertPageBreak(),
+    openSpecialCharsModal: () => open('specialCharsModal'),
+    insertSpecialChar: value => { if (restoreSelection()) active().insertText(value); close('specialCharsModal'); },
   };
 })();
+window.EDITOR = EDITOR;

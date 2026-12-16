@@ -1,0 +1,72 @@
+{
+  "license": "Original synthetic evaluation examples for this repository, AGPL-3.0-only",
+  "documents": [
+    {"id":"a01","discipline":"geoscience","kind":"field notes","items":[
+      ["background_motivation","Buried glacial channels can concentrate groundwater beneath otherwise uniform till."],
+      ["research_objectives","Can seasonal recharge be distinguished from leakage through the confining layer?"],
+      ["literature_related_work","A 2017 regional survey attributed the anomaly to ancestral channels [6]."],
+      ["training_experimental_procedure","At each transect, the probes were lowered in 0.25 m increments after a ten-minute equilibration."],
+      ["experimental_results","The deeper well registered 2.340 kPa during the first thaw."],
+      ["interpretation","A preferential flow path may account for this shift, although the isotope series is incomplete."],
+      ["limitations","Only the western reach was accessible during the thaw, restricting coverage."]]},
+    {"id":"a02","discipline":"historical linguistics","kind":"research notes","items":[
+      ["background_motivation","The same suffix marks both kinship and rank in surviving court registers."],
+      ["research_objectives","The question is whether forms of address varied systematically with the addressee's rank."],
+      ["dataset_preparation","Duplicate transcriptions were collapsed by folio and line before annotation."],
+      ["training_experimental_procedure","Two annotators independently coded each occurrence and resolved disagreements in a second pass."],
+      ["experimental_results","Neither of the two informal registers contained a vocative in the plural."],
+      ["interpretation","This absence may reflect the conventions of the scribes."],
+      ["non_academic","Reminder: pick up the parking permit before Friday."],
+      ["unspecified","Maybe the second one?"]]},
+    {"id":"a03","discipline":"mathematics","kind":"theoretical notes","items":[
+      ["research_objectives","We seek a necessary condition for convergence of the alternating projection chain."],
+      ["literature_related_work","The bound of Elkin and Navarro (1996) assumes a finite-dimensional ambient space."],
+      ["architecture_implementation","Define the transition operator T as the composition of the two orthogonal projections."],
+      ["architecture_implementation","T(x) = P₂(P₁(x))","equation"],
+      ["experimental_results","On the triangular graph the two recurrences agree through iteration 12."],
+      ["limitations","The argument requires compactness and leaves the infinite-dimensional case open."],
+      ["future_work","A subsequent proof could test whether weak compactness suffices."]]},
+    {"id":"a04","discipline":"education","kind":"structured excerpt","items":[
+      ["background_motivation","School transfers interrupt established peer networks.","Introduction"],
+      ["research_objectives","We asked whether buddy placement changes the time to first participation."],
+      ["training_experimental_procedure","Participants drew one of the sealed envelopes in the order that they arrived."],
+      ["evaluation_methodology","The primary endpoint was assessed by two raters blinded to classroom assignment."],
+      ["experimental_results","The difference between arms was 0.00 days at week 3.","Results"],
+      ["interpretation","These observations are consistent with an early adjustment period.","Discussion"],
+      ["conclusion","We conclude that the placement protocol warrants a larger feasibility study.","Conclusion"]]},
+    {"id":"a05","discipline":"materials science","kind":"laboratory notes","items":[
+      ["literature_related_work","The original report by Varga et al. (2018) used a sintered reference coupon."],
+      ["research_objectives","We hypothesized that a shallow pore network would inhibit delamination."],
+      ["data_collection","Four zirconia coupons were obtained from each of three suppliers."],
+      ["training_experimental_procedure","All coupons were held at 450.0 °C for 3 h before the load ramp."],
+      ["experimental_results","Initial inspection put the threshold at 3.200 N; the corrected mean was 3.020 N."],
+      ["interpretation","The shallow grooves may shorten the crack path."],
+      ["unspecified","Right-edge photo after changes."]]},
+    {"id":"a06","discipline":"public policy","kind":"review notes","items":[
+      ["background_motivation","Some councils ration street permits by lottery, leaving demand unobserved."],
+      ["literature_related_work","Studies conducted before 2004 typically counted applications as unique households."],
+      ["research_objectives","The review examines whose travel burdens were represented in the reports."],
+      ["data_collection","We queried three regional catalogues and screened titles through February 2022."],
+      ["dataset_preparation","The 193 returned records became 141 distinct reports after matching by DOI."],
+      ["evaluation_methodology","Each synthesis was scored against a prespecified four-item appraisal checklist."],
+      ["experimental_results","Only 9 of 141 reports distinguished residents from commuters."],
+      ["references","[2] Kim, R. (2004). Permit allocation in small cities. Municipal Studies, 4, 31–47.","reference"]]},
+    {"id":"a07","discipline":"computing","kind":"engineering notes","items":[
+      ["background_motivation","Prefix sharing can reduce storage overhead for hierarchically named objects."],
+      ["research_objectives","We wanted to know whether partial updates could avoid a complete index rewrite."],
+      ["architecture_implementation","The index stores child ranges in a packed array alongside the prefix trie."],
+      ["training_experimental_procedure","The benchmark replayed the same 10,000 requests at each cache setting."],
+      ["experimental_results","Median lookup latency dropped from 8.00 ms to 6.10 ms with the new index."],
+      ["limitations","We did not evaluate concurrent writers."],
+      ["future_work","Future work will examine conflicts between simultaneous readers and writers."],
+      ["unspecified","Second pass: still odd."]]},
+    {"id":"a08","discipline":"musicology","kind":"observational record","items":[
+      ["background_motivation","Ornamentation in manuscript copies varies with the intended performers."],
+      ["literature_related_work","Al-Hadi (1972) treated the surviving parts as variants of a single performance [1]."],
+      ["data_collection","We transcribed 28 manuscript parts from the library's digitized collection."],
+      ["experimental_results","No mordent was visible in the handwritten alto part."],
+      ["interpretation","The erased mark could be an abandoned turn rather than an ink stain."],
+      ["non_academic","Personal reminder: send the mileage reimbursement form."],
+      ["unspecified","Check version B."]]}
+  ]
+}

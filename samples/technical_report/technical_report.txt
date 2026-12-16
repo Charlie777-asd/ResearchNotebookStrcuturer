@@ -1,0 +1,16 @@
+[DEMONSTRATION SAMPLE DATA — Campus Microgrid Inverter Telemetry Engineering Report]
+
+Executive Summary: Replacing legacy polling inverters with edge Modbus-over-TLS gateways reduced telemetry drop rates from 4.8% to 0.3% and cut substation fault detection latency below 1.2 seconds.
+
+System Architecture: Three 250 kVA solar inverters stream voltage, reactive power, and harmonic distortion registers via RS-485 into dual industrial ARM gateways running time-series buffering into InfluxDB.
+
+Evaluation & Benchmarks:
+| Metric | Legacy Poller | New TLS Gateway | Change |
+|---|---|---|---|
+| Packet Drop Rate | 4.8% | 0.3% | -93.8% |
+| Alert Latency | 18.5 s | 1.1 s | 16.8x faster |
+| CPU Utilization | 62% | 19% | -43 pts |
+
+Risks & Limitations: RS-485 bus termination failures in Conduit B remain a single point of hardware sensitivity during lightning surges.
+
+Conclusion & Recommendations: Proceed with Campus Phase 2 rollout and add optical RS-485 surge isolators on all outdoor conduits.
